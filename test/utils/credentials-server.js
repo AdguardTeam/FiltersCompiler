@@ -17,6 +17,13 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (req.url === '/remote-include.txt') {
+        const authorized = req.headers.authorization === BASIC_AUTH;
+        res.writeHead(authorized ? 200 : 401, { 'Content-Type': 'text/plain' });
+        res.end(authorized ? '!#include https://example.org/rules.txt' : 'Unauthorized');
+        return;
+    }
+
     if (req.url === '/redirect.txt') {
         res.writeHead(200, { 'Content-Type': 'text/plain' });
         res.end(REDIRECT_LINE);

@@ -490,7 +490,7 @@ export const include = async (filterDir, directiveLine, excluded) => {
 
             if (remoteIncludeUrl) {
                 throw new Error('Trust level ignoring option is not supported for an @include '
-                    + `with a remote !#include: ${directiveLine}`);
+                    + `with a remote !#include: ${sanitizeDirectiveLine(directiveLine)}`);
             }
         }
 
