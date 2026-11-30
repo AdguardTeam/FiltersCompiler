@@ -10,7 +10,7 @@ import {
     afterEach,
     vi,
 } from 'vitest';
-import { spawn } from 'node:child_process';
+import childProcess, { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -273,6 +273,50 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     });
 
+    it('downloads a credentialed include without the credentials in the curl arguments', async () => {
+        const realExecFileSync = childProcess.execFileSync;
+        let configSource;
+        let configContent;
+        const execFileSync = vi.spyOn(childProcess, 'execFileSync').mockImplementationOnce((command, args, options) => {
+            const optionIndex = args.indexOf('-K');
+            expect(optionIndex).toBeGreaterThan(-1);
+            configSource = args[optionIndex + 1];
+            configContent = options.input;
+
+            // Run the real curl so the test proves that curl authenticates with
+            // the URL from the config, not only that the mock receives it.
+            return realExecFileSync(command, args, options);
+        });
+
+        const {
+            result, error, log, consoleOutput,
+        } = await runInclude('/filter.txt');
+
+        expect(error).toBeUndefined();
+        expect(result.includedLines).toContain(RULE);
+        expectNoCredentials(log, error, consoleOutput);
+
+        const [command, args] = execFileSync.mock.calls[0];
+        expect(command).toBe('curl');
+        expect(JSON.stringify(args)).not.toContain(`${credentialsUrl}/filter.txt`);
+        expect(JSON.stringify(args)).not.toContain(PASSWORD);
+        // Curl reads the URL from standard input, and the Basic-auth response
+        // proves that curl used the credentialed URL.
+        expect(configSource).toBe('-');
+        expect(configContent).toBe(`url = "${credentialsUrl}/filter.txt"\n`);
+    });
+
+    it('does not expose credentials in the /ignoreTrustLevel error with a remote !#include', async () => {
+        const { error, log, consoleOutput } = await runInclude('/remote-include.txt', ' /ignoreTrustLevel');
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Trust level ignoring option is not supported for an @include');
+        expect(error.message).toContain('with a remote !#include:');
+        // The directive line stays readable, without the userinfo.
+        expect(error.message).toContain(`@include "${baseUrl}/remote-include.txt" /ignoreTrustLevel`);
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
     it('does not expose credentials in a redirect directive error', async () => {
         const { error, log, consoleOutput } = await runInclude('/redirect.txt');
 
@@ -397,6 +441,15 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     });
 
+    it('does not expose credentials when the included file is whitespace-only', async () => {
+        const { error, log, consoleOutput } = await runInclude('/whitespace.txt');
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Error handling include from');
+        expect(error.message).toContain(`${baseUrl}/whitespace.txt`);
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
     it('does not expose credentials in an invalid include directive error', async () => {
         const { error, log, consoleOutput } = await runDirective(
             `@include "" ${USERNAME}:${PASSWORD}@example.org/filter.txt`,
@@ -483,6 +536,17 @@ describe('credentials in @include URLs', () => {
         expect(error).toBeInstanceOf(Error);
         expect(error.message).toContain('Error handling include from');
         expect(error.message).toContain(`${baseUrl}/empty.txt`);
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not expose credentials when compile() includes a whitespace-only remote file', async () => {
+        const { error, log, consoleOutput } = await runCompile(
+            `@include "${credentialsUrl}/whitespace.txt"`,
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Error handling include from');
+        expect(error.message).toContain(`${baseUrl}/whitespace.txt`);
         expectNoCredentials(log, error, consoleOutput);
     });
 

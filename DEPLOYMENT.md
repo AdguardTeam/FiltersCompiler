@@ -103,8 +103,10 @@ queue dependencies. The only infrastructure requirement is:
 | **curl**   | Yes      | Downloading external filter sources via shell-out  |
 
 `curl` is invoked synchronously via `child_process.execFileSync` from
-`src/main/utils/webutils.ts`. The Docker base image
-(`adguard/node-ssh:22.23--0`) includes `curl` by default.
+`src/main/utils/webutils.ts`. The compiler streams each download URL to
+`curl` through the child process standard input with `-K -`, so the URL never
+appears in the process argument list and is not written to disk. The Docker
+base image (`adguard/node-ssh:22.23--0`) includes `curl` by default.
 
 ## Logging
 
