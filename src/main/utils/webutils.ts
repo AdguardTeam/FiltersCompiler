@@ -50,7 +50,8 @@ const escapeCurlConfigValue = (value: string): string => value
  *
  * The file and its directory are removed after the child process exits, on
  * success and on failure. A cleanup failure is logged and never replaces the
- * download result or the curl error.
+ * download result or the curl error. If the process is killed before the call
+ * returns, the file stays on disk.
  *
  * @param url URL of the file to download.
  * @param retryNum number of times to retry downloading, defaults to 0

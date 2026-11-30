@@ -108,8 +108,10 @@ queue dependencies. The infrastructure requirements are:
 config file under `os.tmpdir()` and passes the file to `curl` with
 `-K <path>`, so the URL never appears in the process argument list. The file
 has mode 0600 on POSIX systems. On Windows, `mode` only controls the
-read-only bit, so the privacy of the file depends on the `%TEMP%` ACLs. The
-Docker base image (`adguard/node-ssh:22.23--0`) includes `curl` by default.
+read-only bit, so the privacy of the file depends on the `%TEMP%` ACLs. If
+the process is killed during a download, the config file stays in the
+temporary directory. The Docker base image (`adguard/node-ssh:22.23--0`)
+includes `curl` by default.
 
 ## Logging
 
