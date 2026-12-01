@@ -359,7 +359,7 @@ supported version can use both `import` and `require`:
 node --version  # v22.23.5+ on 22.x, v24.22.1+ on 24.x, or v26.12.1+
 ```
 
-CI validates the declared minimum of each supported major, Node.js 22.23.5 and
+CI validates the declared minimum of Node.js 22 and 24, Node.js 22.23.5 and
 Node.js 24.22.1, as the two legs of the `ci.yml` matrix job. The Docker
 `test-output` target runs on the same Node.js 22.23.5 as the first leg, so a
 change must pass on both versions. Any supported version works for local
@@ -375,9 +375,10 @@ nvm use 22
 or:
 
 ```bash
-# 24.x — matches the Node.js 24 CI leg
+# Latest 24.x
 nvm install 24
 nvm use 24
+# Exact 24.22.1 CI leg: nvm install 24.22.1 && nvm use 24.22.1
 ```
 
 ### Schema Validation Errors After Manual Edit
