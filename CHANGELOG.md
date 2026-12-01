@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An external `@include` URL must now use HTTP or HTTPS. A scheme-less value
   such as `user:pass@example.org/filter.txt` is rejected with an error that
   does not contain the credentials.
+- **BREAKING:** `engines.node` is now
+  `^22.23.5 || ^24.22.1 || >=26.12.1`. Consumers on Node.js 22.0–22.23.4,
+  24.0–24.22.0 and 26.0–26.12.0 get an engine mismatch and must upgrade.
+  CVE-2026-111497 (Brotli out-of-bounds write) is fixed only from 22.23.4,
+  24.22.1 and 26.12.1.
 
 ### Deprecated
 
