@@ -13,19 +13,55 @@ const USER_AGENT = 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) Apple
     + 'Chrome/63.0.3239.132 Mobile Safari/537.36';
 
 /**
- * Downloads file from url
+ * Escapes a value for a double-quoted parameter of a curl config file.
  *
- * @param url
+ * Curl reads a backslash as the start of an escape sequence in a quoted
+ * value, so a backslash and a double quote in the URL must be escaped.
+ *
+ * @param value Value to escape.
+ *
+ * @returns Escaped value.
+ */
+const escapeCurlConfigValue = (value: string): string => value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t')
+    .replace(/\v/g, '\\v');
+
+/**
+ * Builds the curl config that carries the download URL.
+ *
+ * @param url URL of the file to download.
+ *
+ * @returns Content of the curl config.
+ */
+const buildCurlConfig = (url: string): string => `url = "${escapeCurlConfigValue(url)}"\n`;
+
+/**
+ * Downloads file from url.
+ *
+ * The URL goes to curl in a config that the child process reads from standard
+ * input, which `-K -` names, so the userinfo component of the URL is not
+ * visible in the process metadata and is not written to disk.
+ *
+ * @param url URL of the file to download.
  * @param retryNum number of times to retry downloading, defaults to 0
+ *
  * @returns raw content of the file
  */
 const tryDownloadFile = async function (url: string, retryNum = 0) {
-    let args = ['--fail', '--silent', '--user-agent', USER_AGENT, '-L', url];
+    let args = ['--fail', '--silent', '--user-agent', USER_AGENT, '-L', '-K', '-'];
     if (retryNum) {
         args.push('--retry');
         args.push(String(retryNum));
     }
-    const options = { encoding: 'utf8' as const, maxBuffer: Infinity };
+    const options = {
+        encoding: 'utf8' as const,
+        maxBuffer: Infinity,
+        input: buildCurlConfig(url),
+    };
     const tlsCheck = process.env.TLS;
     if (tlsCheck === 'insecure') {
         args = ['--insecure'].concat(args);
@@ -283,11 +319,9 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
 /**
  * Removes URL credentials from an error message, stack, and properties.
  *
- * A failed `execFileSync` call includes the full `curl` command line in the
- * error text, so the error can contain the URL with credentials. A dependency
- * error can contain a scheme-less form. Strings inside the properties are
- * sanitized too, but a non-`Error` value is returned unchanged: `execFileSync`
- * throws only `Error` instances.
+ * A dependency error can contain a scheme-less form that the helper does not
+ * recognize. Strings inside the properties are sanitized too, but a non-`Error`
+ * value is returned unchanged: `execFileSync` throws only `Error` instances.
  *
  * @param error Error to sanitize.
  *
@@ -303,9 +337,32 @@ export const sanitizeError = (error: unknown): unknown => (error instanceof Erro
 export const RETRY_NUM = 5;
 
 /**
- * Downloads file from url with two attempts
+ * Creates the error that `downloadFile` throws when both attempts fail.
  *
- * @param url
+ * The curl error names the command line, and the URL is not part of it, so the
+ * message adds the sanitized URL. The curl error becomes the cause, also
+ * sanitized.
+ *
+ * @param url URL of the failed download.
+ * @param error Error thrown by the last attempt.
+ *
+ * @returns Error that names the sanitized URL and keeps the curl error.
+ */
+const createDownloadError = (url: string, error: unknown): Error => {
+    const cause = sanitizeError(error);
+    const reason = cause instanceof Error ? cause.message : String(cause);
+
+    return new Error(`Cannot download ${sanitizeUrl(url)}: ${reason}`, { cause });
+};
+
+/**
+ * Downloads file from url with two attempts.
+ *
+ * @param url URL of the file to download.
+ *
+ * @throws {Error} When both attempts fail. The error message names the URL
+ * without credentials, and the curl error is the cause.
+ *
  * @returns raw content of the file
  */
 export const downloadFile = async (url: string) => {
@@ -324,7 +381,7 @@ export const downloadFile = async (url: string) => {
         try {
             return await tryDownloadFile(url, RETRY_NUM);
         } catch (retryError) {
-            throw sanitizeError(retryError);
+            throw createDownloadError(url, retryError);
         }
     }
 };

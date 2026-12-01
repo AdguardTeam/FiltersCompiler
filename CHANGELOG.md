@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty local `@include` file is accepted and adds no rules. A remote
+  `@include` that returns an empty or whitespace-only response stops the build:
+  a missing remote section is more likely a broken source than an intentional
+  empty list.
 - A remote `!#include` in a filter template now resolves. If a remote include
   cannot be resolved, the build fails with an error that names the include URL
   and the reason instead of silently dropping the directive.
@@ -56,12 +60,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Removed credentials from `@include` URLs in log messages and error
   messages, including a scheme-less external include (with or without a path
-  prefix), an invalid `@include` directive, a `! Redirect:` target, and a
-  `!#include` error that the downloader echoes. A scheme-less value whose
-  password starts with digits and then contains `?` or `#`, for example
+  prefix), an invalid `@include` directive, a `! Redirect:` target, the
+  `/ignoreTrustLevel` error with a remote `!#include`, and a `!#include` error
+  that the downloader echoes. A scheme-less value whose password starts with
+  digits and then contains `?` or `#`, for example
   `admin:2024#Secret1@example.org/filter.txt`, is not recognized by the
   dependency helper yet and can still appear in these messages; the library
   fix is tracked as AG-61940.
+- The URL credentials of an external `@include` are no longer visible in
+  the process metadata of the curl child process.
 
 ## [4.1.0] - 2026-11-16
 
