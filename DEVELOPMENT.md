@@ -42,11 +42,11 @@ running tests, and contributing code to the AdGuard Filters Compiler.
 
 ### Required Tools
 
-| Tool                           | Version              | Notes                        |
-| ------------------------------ | -------------------- | ---------------------------- |
-| [Node.js](https://nodejs.org/) | 22.21+ (22.x) or 24+ | Use [nvm] to manage versions |
-| [pnpm](https://pnpm.io/)       | >=10.33.4 and <11    | Package manager              |
-| [Git](https://git-scm.com/)    | Latest               | Version control              |
+| Tool                           | Version                                       | Notes                        |
+| ------------------------------ | --------------------------------------------- | ---------------------------- |
+| [Node.js](https://nodejs.org/) | 22.23.5+ (22.x), 24.22.1+ (24.x), or 26.12.1+ | Use [nvm] to manage versions |
+| [pnpm](https://pnpm.io/)       | >=10.33.4 and <11                             | Package manager              |
+| [Git](https://git-scm.com/)    | Latest                                        | Version control              |
 
 > **Note**: Development is tested on macOS and Linux. Windows users should use
 > WSL or a virtual machine. The repository must still be checkable out on
@@ -351,32 +351,34 @@ try {
 **Problem**: Build or tests fail with unexpected errors.
 
 **Solution**: Ensure you use a supported Node.js version. `package.json`
-declares `^22.21.0 || >=24.0.0`. The `require` entry point relies on
-`require(ESM)`, which Node.js enables by default from version 22.12, so every
+declares `^22.23.5 || ^24.22.1 || >=26.12.1`. The `require` entry point relies
+on `require(ESM)`, which Node.js enables by default from version 22.12, so every
 supported version can use both `import` and `require`:
 
 ```bash
-node --version  # Should be v22.21+ on 22.x, or v24+
+node --version  # v22.23.5+ on 22.x, v24.22.1+ on 24.x, or v26.12.1+
 ```
 
-CI validates the declared minimum Node.js 22.21.0 and Node.js 24 (both as
-legs of the `ci.yml` matrix job) and Node.js 22.23 (the Docker `test-output`
-target), so a change must pass on all three versions. Any supported version
-works for local development. If using nvm, install one of them:
+CI validates the declared minimum of Node.js 22 and 24, Node.js 22.23.5 and
+Node.js 24.22.1, as the two legs of the `ci.yml` matrix job. The Docker
+`test-output` target runs on the same Node.js 22.23.5 as the first leg, so a
+change must pass on both versions. Any supported version works for local
+development. If using nvm, install one of them:
 
 ```bash
 # Latest 22.x — the Docker-based CI job uses Node.js 22.23
 nvm install 22
 nvm use 22
-# Exact 22.21.0 CI leg: nvm install 22.21.0 && nvm use 22.21.0
+# Exact 22.23.5 CI leg: nvm install 22.23.5 && nvm use 22.23.5
 ```
 
 or:
 
 ```bash
-# 24.x — matches the Node.js 24 CI leg
+# Latest 24.x
 nvm install 24
 nvm use 24
+# Exact 24.22.1 CI leg: nvm install 24.22.1 && nvm use 24.22.1
 ```
 
 ### Schema Validation Errors After Manual Edit
