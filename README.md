@@ -288,7 +288,7 @@ const platformsConfigPatch = {
         configuration: {
             removeRulePatterns: [
                 ...platformConfigPatterns.SAFARI_BASED_EXTENSION_PATTERNS,
-                '^\\/.*', // drop regex blocking rules
+                '^\\/.*', // drop rules that start with a slash
             ],
         },
     },

@@ -234,16 +234,16 @@ describe('mergePlatformsConfig', () => {
         expectConfigError({ WINDOWS: { configuration: null } }, 'patch.WINDOWS.configuration');
     });
 
-    it('rejects an invalid regular expression', () => {
+    it('rejects an Unterminated group', () => {
         expectConfigError(
             { WINDOWS: { configuration: { removeRulePatterns: ['('] } } },
             'patch.WINDOWS.configuration.removeRulePatterns[0]',
-            'invalid regular expression',
+            'Unterminated group',
         );
         expectConfigError(
             { WINDOWS: { configuration: { replacements: [{ from: '(', to: '' }] } } },
             'patch.WINDOWS.configuration.replacements[0].from',
-            'invalid regular expression',
+            'Unterminated group',
         );
     });
 

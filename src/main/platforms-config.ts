@@ -47,7 +47,7 @@ export interface PlatformConfiguration {
     /**
      * Whether to ignore `!+` rule hints. `true` keeps rules that carry a
      * `PLATFORM()` or `NOT_PLATFORM()` hint, because the compiler omits a
-     * rule by hint only when this is `false`.
+     * rule by hint only when this is `false` or unset.
      */
     ignoreRuleHints?: boolean;
 
@@ -927,6 +927,11 @@ export const platformConfigPatterns = deepFreeze({
  */
 export type PlatformConfigPatterns = typeof platformConfigPatterns;
 
+/**
+ * Frozen default platform configurations.
+ *
+ * The type is deeply readonly.
+ */
 export const platformsConfig: ReadonlyPlatformsConfig = deepFreeze<PlatformsConfig>({
     'WINDOWS': {
         'platform': 'windows',
@@ -1391,7 +1396,7 @@ const requireRulePatterns = (value: unknown, path: string): (string | RegExp)[] 
         try {
             RegExp(item);
         } catch (error) {
-            throw new PlatformsConfigError(itemPath, `invalid regular expression: ${(error as Error).message}`);
+            throw new PlatformsConfigError(itemPath, (error as Error).message);
         }
 
         return item;
@@ -1426,7 +1431,7 @@ const requireReplacements = (value: unknown, path: string): PlatformReplacement[
         } catch (error) {
             throw new PlatformsConfigError(
                 `${itemPath}.from`,
-                `invalid regular expression: ${(error as Error).message}`,
+                (error as Error).message,
             );
         }
 
@@ -1608,7 +1613,6 @@ const createPlatformEntry = (
  * would leave the caller's `base` entries shared with the result.
  * `structuredClone` copies the entry, its arrays, its `RegExp` values, and its
  * nested objects, so a new configuration field is picked up automatically.
- * The merge validates and normalizes the path after cloning.
  *
  * @param entry Entry to copy.
  * @returns A mutable copy of the entry.

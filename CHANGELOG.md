@@ -37,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   omitted fields are inherited and `defines` merges flag by flag. Set a field
   to `null` to remove it, or `defines: null` to clear the map. An invalid patch
   throws `PlatformsConfigError`.
-- Made `replacements` optional in the default platform configurations.
 
 ### Deprecated
 
