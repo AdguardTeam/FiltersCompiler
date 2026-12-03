@@ -15,6 +15,7 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import { build, include } from '../src/main/builder';
 import { disableOptimization } from '../src/main/optimization';
@@ -31,7 +32,7 @@ vi.mock('../src/main/utils/webutils', async (importOriginal) => {
 
 disableOptimization();
 
-const __dirname = path.dirname(new URL(import.meta.url).pathname);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const REMOTE_RULE = '||remote.example^';
 const CHANGED_REMOTE_RULE = '||changed.example^';

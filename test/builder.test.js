@@ -12,12 +12,13 @@ import {
 } from 'vitest';
 import path from 'path';
 import { promises as fs, existsSync } from 'fs';
+import { fileURLToPath } from 'url';
 
 import { disableOptimization } from '../src/main/optimization';
 import { addNotOptimizedHints, build, include } from '../src/main/builder';
 import { SPACE, HINT_MASK, NOT_OPTIMIZED_HINT } from '../src/main/rule/rule-masks';
 
-const __dirname = path.dirname(new URL(import.meta.url).pathname);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const readFile = async (path) => {
     try {
