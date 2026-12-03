@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   omitted fields are inherited and `defines` merges flag by flag. Set a field
   to `null` to remove it, or `defines: null` to clear the map. An invalid patch
   throws `PlatformsConfigError`.
+- **BREAKING:** `engines.node` is now
+  `^22.23.5 || ^24.22.1 || >=26.12.1`, so supported runtimes include the
+  fix for CVE-2026-111497 (Brotli out-of-bounds write). Node.js
+  22.0–22.23.4, 24.0–24.22.0, 25.x and 26.0–26.12.0 are outside the
+  supported range.
 
 ### Deprecated
 
@@ -49,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty local `@include` file is accepted and adds no rules. A remote
+  `@include` that returns an empty or whitespace-only response stops the build:
+  a missing remote section is more likely a broken source than an intentional
+  empty list.
 - A remote `!#include` in a filter template now resolves. If a remote include
   cannot be resolved, the build fails with an error that names the include URL
   and the reason instead of silently dropping the directive.
@@ -69,12 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Removed credentials from `@include` URLs in log messages and error
   messages, including a scheme-less external include (with or without a path
-  prefix), an invalid `@include` directive, a `! Redirect:` target, and a
-  `!#include` error that the downloader echoes. A scheme-less value whose
-  password starts with digits and then contains `?` or `#`, for example
+  prefix), an invalid `@include` directive, a `! Redirect:` target, the
+  `/ignoreTrustLevel` error with a remote `!#include`, and a `!#include` error
+  that the downloader echoes. A scheme-less value whose password starts with
+  digits and then contains `?` or `#`, for example
   `admin:2024#Secret1@example.org/filter.txt`, is not recognized by the
   dependency helper yet and can still appear in these messages; the library
   fix is tracked as AG-61940.
+- The URL credentials of an external `@include` are no longer visible in
+  the process metadata of the curl child process.
 
 ## [4.1.0] - 2026-11-16
 
