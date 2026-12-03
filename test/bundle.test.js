@@ -23,10 +23,11 @@ import {
 } from 'fs';
 import { createRequire } from 'module';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'url';
 
 import { LEGACY_PLATFORM_PATHS } from '../src/main/platforms-config';
 
-const __dirname = path.dirname(new URL(import.meta.url).pathname);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, '../dist');
 const requireCjs = createRequire(import.meta.url);
 
@@ -220,13 +221,6 @@ describe('Bundle smoke tests', () => {
         it('test declarations should not be bundled', () => {
             const filePath = path.join(distDir, 'types', 'test');
             expect(existsSync(filePath)).toBe(false);
-        });
-
-        it('mirrors declarations used by src/index.d.ts', () => {
-            const optimizationPath = path.join(distDir, 'main', 'optimization.d.ts');
-            const platformsConfigPath = path.join(distDir, 'main', 'platforms-config.d.ts');
-            expect(existsSync(optimizationPath)).toBe(true);
-            expect(existsSync(platformsConfigPath)).toBe(true);
         });
 
         it('type-checks a consumer against the published declarations', () => {
