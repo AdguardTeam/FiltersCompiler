@@ -13,7 +13,7 @@ import { posix } from 'node:path';
 
 import { deepFreeze } from './utils/deep-freeze';
 // `platforms-config.d.ts` keeps this import, so `node16` consumers need the
-// explicit `.js` extension here (TS2834 without it).
+// explicit `.js` extension here (without it, the TS2834 error occurs).
 import type { DeepReadonly } from './utils/deep-freeze.js';
 
 /**
