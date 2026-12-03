@@ -93,17 +93,17 @@ timestamped log to `logPath`.
 
 The library exports these entry points:
 
-| Entry point                   | Purpose                                              |
-| ----------------------------- | ---------------------------------------------------- |
-| `compile(...)`                | Compiles filter lists into platform-specific output  |
-| `validateJSONSchema(...)`     | Validates built platform output against JSON schemas |
-| `validateLocales(...)`        | Validates locale translation files for completeness  |
-| `localOptimizationStatistics` | Caches optimization statistics for local compilation |
-| `OptimizationStatsError`      | Error thrown by the optimization statistics API      |
-| `platformsConfig`             | Frozen default platform configurations               |
-| `platformConfigPatterns`      | Frozen regex pattern groups                          |
-| `mergePlatformsConfig(...)`   | Applies a platform configuration patch               |
-| `PlatformsConfigError`        | Error thrown for an invalid platform patch           |
+| Entry point                   | Purpose                                                     |
+| ----------------------------- | ----------------------------------------------------------- |
+| `compile(...)`                | Compiles filter lists into platform-specific output         |
+| `validateJSONSchema(...)`     | Validates built platform output against JSON schemas        |
+| `validateLocales(...)`        | Validates locale translation files for completeness         |
+| `localOptimizationStatistics` | Caches optimization statistics for local compilation        |
+| `OptimizationStatsError`      | Error thrown by the optimization statistics API             |
+| `platformsConfig`             | Frozen default platform configurations                      |
+| `platformConfigPatterns`      | Frozen regex pattern groups                                 |
+| `mergePlatformsConfig(...)`   | Applies a platform configuration patch                      |
+| `PlatformsConfigError`        | Error thrown for an invalid platform configuration or patch |
 
 ### `compile(...)`
 
