@@ -12,8 +12,10 @@
 import { posix } from 'node:path';
 
 import { deepFreeze } from './utils/deep-freeze';
-// The explicit `.js` extension keeps the published declaration resolvable
-// under `node16` (TS2834 without it); see the note in `src/index.d.ts`.
+// The emitted `platforms-config.d.ts` keeps this type import, so a consumer
+// using `node16` resolution needs the explicit `.js` extension here (TS2834
+// without it); the type does not have to be re-exported for that. The value
+// import above is erased from the declaration, so it needs no extension.
 import type { DeepReadonly } from './utils/deep-freeze.js';
 
 /**
