@@ -22,12 +22,18 @@ import {
     writeFileSync,
 } from 'fs';
 import { createRequire } from 'module';
+import { spawnSync } from 'node:child_process';
 
 import { LEGACY_PLATFORM_PATHS } from '../src/main/platforms-config';
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const distDir = path.join(__dirname, '../dist');
 const requireCjs = createRequire(import.meta.url);
+
+// Use the resolved compiler instead of `node_modules/.bin/tsc` so the test
+// also works on Windows.
+const tscPath = requireCjs.resolve('typescript/lib/tsc.js');
+const typesConsumerDir = path.join(__dirname, 'resources', 'types-consumer');
 
 // Directory names of the legacy macOS platform builds.
 const legacyPlatformDirs = LEGACY_PLATFORM_PATHS;
@@ -222,6 +228,15 @@ describe('Bundle smoke tests', () => {
             expect(existsSync(optimizationPath)).toBe(true);
             expect(existsSync(platformsConfigPath)).toBe(true);
         });
+
+        it('type-checks a consumer against the published declarations', () => {
+            const tsconfigPath = path.join(typesConsumerDir, 'tsconfig.json');
+            const result = spawnSync(process.execPath, [tscPath, '-p', tsconfigPath], {
+                encoding: 'utf-8',
+            });
+
+            expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+        }, 30000);
 
         it('resolves every relative declaration import', () => {
             const declarations = collectFiles(distDir).filter((file) => file.endsWith('.d.ts'));
