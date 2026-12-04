@@ -31,9 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A rule preceded by a `!+` hint no longer causes an unhinted rule it covers
-  to be dropped by the domain blocking rules optimization. The hinted rule
-  keeps its hint and is no longer used as a wider domain.
+- The domain blocking rules optimization (`/optimizeDomainBlockingRules`)
+  no longer treats a rule that follows a `!+` hint as a wider rule, so the rule
+  does not make other rules redundant. A hinted rule is still removed when an
+  unhinted wider rule covers it, and a rule marked `!+ NOT_OPTIMIZED` is always
+  kept.
 - A remote `!#include` in a filter template now resolves. If a remote include
   cannot be resolved, the build fails with an error that names the include URL
   and the reason instead of silently dropping the directive.

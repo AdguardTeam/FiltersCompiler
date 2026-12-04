@@ -1,6 +1,12 @@
 import { parse } from 'tldts';
 
-import { RuleMasks, filterWithHints, isHint } from '../rule/rule-masks';
+import {
+    RuleMasks,
+    filterWithHints,
+    hasHint,
+    isHint,
+    NOT_OPTIMIZED_HINT,
+} from '../rule/rule-masks';
 
 const DOT = '.';
 
@@ -73,29 +79,62 @@ const findWidestDomains = (domains) => {
 };
 
 /**
+ * Checks whether a domain is covered by one of the given wider domains.
+ *
+ * @param {string} domain Domain to check.
+ * @param {Set<string>} widerDomains Set of wider domains.
+ *
+ * @returns {boolean} `true` if `domain` equals a wider domain or is its
+ * subdomain.
+ */
+const isCoveredByWiderDomain = (domain, widerDomains) => {
+    if (widerDomains.has(domain)) {
+        return true;
+    }
+
+    return [...widerDomains].some((widerDomain) => domain.endsWith(`${DOT}${widerDomain}`));
+};
+
+/**
  * Removes redundant rules from lines
  * @param {string[]} lines - An array of text lines.
  * @returns {string[]} - An array of of text lines with redundant rules removed.
  */
 export const optimizeDomainBlockingRules = async (lines) => {
     const linesToSkipOptimization = new Set();
+    const hintedRuleIndexes = new Set();
+    const keptRuleIndexes = new Set();
     const rawDomainsToOptimize = new Set();
 
-    let hasPendingHint = false;
+    let pendingHint = null;
 
-    lines.forEach((line) => {
+    lines.forEach((line, index) => {
         if (isHint(line)) {
-            hasPendingHint = true;
+            pendingHint = line;
             return;
         }
 
-        const isHinted = hasPendingHint;
-        hasPendingHint = false;
+        const hint = pendingHint;
+        pendingHint = null;
 
-        // A hinted rule exists only where the hint applies, so it must not
-        // cover other rules or lose its hint during optimization.
-        if (isHinted || !shouldOptimize(line)) {
+        if (!shouldOptimize(line)) {
             linesToSkipOptimization.add(line);
+            return;
+        }
+
+        // `NOT_OPTIMIZED` asks to keep the rule. Other hints mark where the
+        // rule exists or how to process it, so such a rule may still be
+        // dropped when an unhinted wider rule covers it.
+        if (hint && hasHint(hint, NOT_OPTIMIZED_HINT)) {
+            keptRuleIndexes.add(index);
+            return;
+        }
+
+        // A hinted rule may not exist on every platform, so it must not make
+        // other rules redundant. It is still kept unless an unhinted wider
+        // rule covers it.
+        if (hint) {
+            hintedRuleIndexes.add(index);
             return;
         }
 
@@ -142,13 +181,17 @@ export const optimizeDomainBlockingRules = async (lines) => {
     });
 
     // return lines in the order they were given
-    return filterWithHints(lines, (line) => {
-        if (linesToSkipOptimization.has(line)) {
+    return filterWithHints(lines, (line, index) => {
+        if (linesToSkipOptimization.has(line) || keptRuleIndexes.has(index)) {
             return true;
         }
 
         const domain = removeRuleMarkers(line);
 
-        return widerDomains.has(domain);
+        if (widerDomains.has(domain)) {
+            return true;
+        }
+
+        return hintedRuleIndexes.has(index) && !isCoveredByWiderDomain(domain, widerDomains);
     });
 };

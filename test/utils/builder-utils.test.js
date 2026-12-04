@@ -81,14 +81,15 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
         });
     });
 
-    it('Keeps hints attached to hinted rules', async () => {
+    it('Drops a hinted rule covered by an unhinted wider rule', async () => {
         const lines = [
             '!+ PLATFORM(ios)',
             '||sub.example.com^',
             '||example.com^',
         ];
+        const expectedOutput = ['||example.com^'];
         const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(lines);
+        expect(result).toEqual(expectedOutput);
     });
 
     it('Still optimizes unhinted rules after a hinted rule', async () => {
@@ -113,8 +114,9 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||example.com^',
             '||sub.example.com^',
         ];
+        const expectedOutput = [...lines];
         const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(lines);
+        expect(result).toEqual(expectedOutput);
     });
 
     it('Skips optimization of a rule preceded by multiple hint lines', async () => {
@@ -124,8 +126,9 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||example.com^',
             '||sub.example.com^',
         ];
+        const expectedOutput = [...lines];
         const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(lines);
+        expect(result).toEqual(expectedOutput);
     });
 
     it('Keeps a trailing hint line at the end of the input', async () => {
@@ -133,8 +136,9 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||example.com^',
             '!+ PLATFORM(ios)',
         ];
+        const expectedOutput = [...lines];
         const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(lines);
+        expect(result).toEqual(expectedOutput);
     });
 
     it('Keeps hints attached to retained rules', async () => {
@@ -142,8 +146,75 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '!+ PLATFORM(ios)',
             '||example.com^',
         ];
+        const expectedOutput = [...lines];
         const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Does not let a hinted rule keep an identical unhinted rule', async () => {
+        const lines = [
+            '||example.com^',
+            '||sub.example.com^',
+            '!+ PLATFORM(ios)',
+            '||sub.example.com^',
+        ];
+        const expectedOutput = [lines[0]];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Drops a hinted rule covered by an unhinted wider rule with a NOT_VALIDATE hint', async () => {
+        const lines = [
+            '||example.com^',
+            '!+ NOT_VALIDATE',
+            '||sub.example.com^',
+        ];
+        const expectedOutput = [lines[0]];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Keeps a NOT_OPTIMIZED rule covered by an unhinted wider rule', async () => {
+        const lines = [
+            '||example.com^',
+            '!+ NOT_OPTIMIZED',
+            '||sub.example.com^',
+        ];
+        const expectedOutput = [...lines];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Drops an unhinted duplicate of a NOT_OPTIMIZED rule', async () => {
+        const lines = [
+            '||example.com^',
+            '!+ NOT_OPTIMIZED',
+            '||sub.example.com^',
+            '||sub.example.com^',
+        ];
+        const expectedOutput = [
+            '||example.com^',
+            '!+ NOT_OPTIMIZED',
+            '||sub.example.com^',
+        ];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Does not treat a rule after a blank line as hinted', async () => {
+        const lines = [
+            '!+ PLATFORM(ios)',
+            '',
+            '||example.com^',
+            '||sub.example.com^',
+        ];
+        const expectedOutput = [
+            '!+ PLATFORM(ios)',
+            '',
+            '||example.com^',
+        ];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
     });
 
     it('one more test', async () => {
