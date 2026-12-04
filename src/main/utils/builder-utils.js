@@ -79,20 +79,23 @@ const findWidestDomains = (domains) => {
 };
 
 /**
- * Checks whether a domain is covered by one of the given wider domains.
+ * Checks whether a domain is a subdomain of one of the given wider domains.
  *
  * @param {string} domain Domain to check.
  * @param {Set<string>} widerDomains Set of wider domains.
  *
- * @returns {boolean} `true` if `domain` equals a wider domain or is its
- * subdomain.
+ * @returns {boolean} `true` if `domain` is a subdomain of a wider domain.
  */
 const isCoveredByWiderDomain = (domain, widerDomains) => {
-    if (widerDomains.has(domain)) {
-        return true;
-    }
+    let isCovered = false;
 
-    return [...widerDomains].some((widerDomain) => domain.endsWith(`${DOT}${widerDomain}`));
+    widerDomains.forEach((widerDomain) => {
+        if (domain.endsWith(`${DOT}${widerDomain}`)) {
+            isCovered = true;
+        }
+    });
+
+    return isCovered;
 };
 
 /**
@@ -161,23 +164,18 @@ export const optimizeDomainBlockingRules = async (lines) => {
         }
     });
 
-    const widerDomains = new Set();
-
     /**
-     * Runs optimization for a group of related domains -
-     * finds the widest domains in the group and adds them to the result list of wider domains.
+     * Map of the widest domains for each top level domain group.
      *
-     * @param {Set<string>} rawDomains Set of related raw domains to optimize.
+     * A hinted rule must be compared only with the wider domains of its own
+     * group, as `findWidestDomains()` does.
+     *
+     * @type {Map<string, Set<string>>}
      */
-    const optimizeDomains = (rawDomains) => {
-        const widestDomains = findWidestDomains(rawDomains);
-        widestDomains.forEach((domain) => {
-            widerDomains.add(domain);
-        });
-    };
+    const widerDomainsByTopLevelDomain = new Map();
 
-    topDomainsMap.forEach((rawDomains) => {
-        optimizeDomains(rawDomains);
+    topDomainsMap.forEach((rawDomains, topLevelDomain) => {
+        widerDomainsByTopLevelDomain.set(topLevelDomain, findWidestDomains(rawDomains));
     });
 
     // return lines in the order they were given
@@ -187,6 +185,12 @@ export const optimizeDomainBlockingRules = async (lines) => {
         }
 
         const domain = removeRuleMarkers(line);
+        const topLevelDomain = getTopLevelDomain(domain);
+        const widerDomains = widerDomainsByTopLevelDomain.get(topLevelDomain);
+
+        if (!widerDomains) {
+            return hintedRuleIndexes.has(index);
+        }
 
         if (widerDomains.has(domain)) {
             return true;

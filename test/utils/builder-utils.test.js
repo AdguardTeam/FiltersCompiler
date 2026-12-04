@@ -119,16 +119,31 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
         expect(result).toEqual(expectedOutput);
     });
 
-    it('Skips optimization of a rule preceded by multiple hint lines', async () => {
-        const lines = [
-            '!+ PLATFORM(ios)',
-            '!+ PLATFORM(windows)',
+    it('Applies only the last hint line of a run', async () => {
+        const withNotOptimizedLast = [
             '||example.com^',
+            '!+ PLATFORM(ios)',
+            '!+ NOT_OPTIMIZED',
             '||sub.example.com^',
         ];
-        const expectedOutput = [...lines];
-        const result = await optimizeDomainBlockingRules(lines);
-        expect(result).toEqual(expectedOutput);
+        const expectedWithNotOptimizedLast = [
+            '||example.com^',
+            '!+ PLATFORM(ios)',
+            '!+ NOT_OPTIMIZED',
+            '||sub.example.com^',
+        ];
+        expect(await optimizeDomainBlockingRules(withNotOptimizedLast))
+            .toEqual(expectedWithNotOptimizedLast);
+
+        const withPlatformLast = [
+            '||example.com^',
+            '!+ NOT_OPTIMIZED',
+            '!+ PLATFORM(ios)',
+            '||sub.example.com^',
+        ];
+        const expectedWithPlatformLast = ['||example.com^'];
+        expect(await optimizeDomainBlockingRules(withPlatformLast))
+            .toEqual(expectedWithPlatformLast);
     });
 
     it('Keeps a trailing hint line at the end of the input', async () => {
@@ -159,6 +174,34 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||sub.example.com^',
         ];
         const expectedOutput = [lines[0]];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Does not compare a hinted rule with a wider domain from another TLD group', async () => {
+        const lines = [
+            '||example.com^',
+            '!+ PLATFORM(ios)',
+            '||cdn.example.org/proxy/pixel.example.com^',
+        ];
+        const expectedOutput = [
+            '||example.com^',
+            '!+ PLATFORM(ios)',
+            '||cdn.example.org/proxy/pixel.example.com^',
+        ];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Keeps an unhinted rule from another TLD group', async () => {
+        const lines = [
+            '||example.com^',
+            '||cdn.example.org/proxy/pixel.example.com^',
+        ];
+        const expectedOutput = [
+            '||example.com^',
+            '||cdn.example.org/proxy/pixel.example.com^',
+        ];
         const result = await optimizeDomainBlockingRules(lines);
         expect(result).toEqual(expectedOutput);
     });
