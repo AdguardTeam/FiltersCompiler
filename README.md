@@ -421,12 +421,12 @@ rules. For example, when `||sub.example.com^` is already covered by
 ||test.com^$script
 ```
 
-In this example the rules have a `$script` modifier, so this step keeps
-the list unchanged even without the hint. The option order also
-matters: `/notOptimized` marks every rule, and a rule marked
-`!+ NOT_OPTIMIZED` is always kept. Put `/optimizeDomainBlockingRules`
-before `/notOptimized` to optimize modifier-free rules in the included
-file.
+In the worked example above, the remaining rule has a `$script`
+modifier, so this step keeps the list unchanged even without the hint.
+The option order also matters: `/notOptimized` marks every rule, and a
+rule marked `!+ NOT_OPTIMIZED` is always kept. Put
+`/optimizeDomainBlockingRules` before `/notOptimized` to optimize
+modifier-free rules in the included file.
 
 A hinted rule is removed when an unhinted wider rule covers it. The
 hint line goes with the rule:
