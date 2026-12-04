@@ -347,7 +347,10 @@ filter lists from shared fragments.
       included file. Only allowed for same-origin files.
     - `/optimizeDomainBlockingRules` — removes redundant
       domain-blocking rules. Rules with modifiers and rules of other
-      formats are ignored.
+      formats are ignored. A rule that follows a `!+` hint line does not
+      make another rule redundant. Such a rule is still removed when an
+      unhinted wider rule covers it. A rule marked `!+ NOT_OPTIMIZED` is
+      always kept.
 
 > [!IMPORTANT]
 > Options are applied in the order they appear in the directive, except
@@ -416,6 +419,29 @@ rules. For example, when `||sub.example.com^` is already covered by
 ||example.com^
 ||domain.com^
 ||test.com^$script
+```
+
+In the worked example above, the remaining rule has a `$script`
+modifier, so this step keeps the list unchanged even without the hint.
+The option order also matters: `/notOptimized` marks every rule, and a
+rule marked `!+ NOT_OPTIMIZED` is always kept. Put
+`/optimizeDomainBlockingRules` before `/notOptimized` to optimize
+modifier-free rules in the included file.
+
+A hinted rule is removed when an unhinted wider rule covers it. The
+hint line goes with the rule:
+
+```adblock
+||example.com^
+||sub.example.com^
+!+ PLATFORM(ios)
+||sub.example.com^
+```
+
+After optimization:
+
+```adblock
+||example.com^
 ```
 
 Include a remote file with comment stripping:
