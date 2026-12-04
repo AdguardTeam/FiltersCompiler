@@ -189,7 +189,9 @@ export const optimizeDomainBlockingRules = async (lines) => {
         const widerDomains = widerDomainsByTopLevelDomain.get(topLevelDomain);
 
         if (!widerDomains) {
-            return hintedRuleIndexes.has(index);
+            // Only hinted rules can lack a group: every unhinted optimizable
+            // rule creates one for its own top level domain.
+            return true;
         }
 
         if (widerDomains.has(domain)) {

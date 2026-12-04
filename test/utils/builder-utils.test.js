@@ -183,11 +183,13 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||example.com^',
             '!+ PLATFORM(ios)',
             '||cdn.example.org/proxy/pixel.example.com^',
+            '||ads.example.org^',
         ];
         const expectedOutput = [
             '||example.com^',
             '!+ PLATFORM(ios)',
             '||cdn.example.org/proxy/pixel.example.com^',
+            '||ads.example.org^',
         ];
         const result = await optimizeDomainBlockingRules(lines);
         expect(result).toEqual(expectedOutput);
