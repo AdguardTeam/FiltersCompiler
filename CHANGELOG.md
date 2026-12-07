@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   redundant, so the `/optimizeDomainBlockingRules` option does not drop them.
 - A rule marked `!+ NOT_OPTIMIZED` is now kept by the
   `/optimizeDomainBlockingRules` option.
+- A domain blocking rule with `^` inside the path no longer leaves a stray
+  trailing `^` in its rule body, so `/optimizeDomainBlockingRules` compares
+  such rules correctly.
 - A remote `!#include` in a filter template now resolves. If a remote include
   cannot be resolved, the build fails with an error that names the include URL
   and the reason instead of silently dropping the directive.
