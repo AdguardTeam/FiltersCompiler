@@ -52,11 +52,33 @@ const getDomainGroupKey = (ruleBody) => {
 };
 
 /**
+ * Checks if a rule body ends with a dot and one of the given widest rule
+ * bodies.
+ *
+ * @param {string} ruleBody - Rule body to check.
+ * @param {Set<string>} widestBodies - Set of widest rule bodies.
+ *
+ * @returns {boolean} - `true` if `ruleBody` is covered by one of the widest
+ * rule bodies.
+ */
+const isCoveredByWiderBody = (ruleBody, widestBodies) => {
+    let isCovered = false;
+
+    widestBodies.forEach((widerBody) => {
+        if (ruleBody.endsWith(`${DOT}${widerBody}`)) {
+            isCovered = true;
+        }
+    });
+
+    return isCovered;
+};
+
+/**
  * Finds the widest rule bodies in the given set.
  *
- * The function drops a rule body if it ends with a dot and a body that is
- * already kept. For example, `example.com`, `sub1.example.com` and
- * `abc.sub2.example.com` give `example.com`.
+ * The function keeps a rule body if no rule body that is already kept covers
+ * it, as `isCoveredByWiderBody()` defines. For example, `example.com`,
+ * `sub1.example.com` and `abc.sub2.example.com` give `example.com`.
  *
  * This is a string suffix test, not a subdomain test. The function compares a
  * body that contains a path by its end too.
@@ -78,41 +100,12 @@ const findWidestRuleBodies = (ruleBodies) => {
     const widestBodies = new Set();
 
     sortedBodies.forEach((ruleBody) => {
-        let isCovered = false;
-        widestBodies.forEach((parentBody) => {
-            if (ruleBody.endsWith(`${DOT}${parentBody}`)) {
-                isCovered = true;
-            }
-        });
-
-        if (!isCovered) {
+        if (!isCoveredByWiderBody(ruleBody, widestBodies)) {
             widestBodies.add(ruleBody);
         }
     });
 
     return widestBodies;
-};
-
-/**
- * Checks if a rule body ends with a dot and one of the given widest rule
- * bodies.
- *
- * @param {string} ruleBody - Rule body to check.
- * @param {Set<string>} widestBodies - Set of widest rule bodies.
- *
- * @returns {boolean} - `true` if `ruleBody` is covered by one of the widest
- * rule bodies.
- */
-const isCoveredByWiderBody = (ruleBody, widestBodies) => {
-    let isCovered = false;
-
-    widestBodies.forEach((widerBody) => {
-        if (ruleBody.endsWith(`${DOT}${widerBody}`)) {
-            isCovered = true;
-        }
-    });
-
-    return isCovered;
 };
 
 /**

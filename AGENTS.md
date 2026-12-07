@@ -419,7 +419,8 @@ supply chain risks, and long-term maintenance costs.
   not be modified. No new metadata fields should be added for these platforms.
 - **Documentation files that MUST be updated when code changes**:
     - `AGENTS.md` — project structure, commands, code guidelines
-    - `CHANGELOG.md` — version history under `Unreleased`
+    - `CHANGELOG.md` — version history under `Unreleased`, except for an
+      internal change with no effect a user can observe
     - `DEVELOPMENT.md` — setup instructions (when build steps change)
     - `DEPLOYMENT.md` — release pipeline (when deployment process changes)
     - `README.md` — usage examples (when the public API changes)
