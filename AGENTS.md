@@ -162,7 +162,8 @@ or use the Docker build with the `VERSION` build arg (see DEPLOYMENT.md).
   `Unreleased` section. Add entries to the appropriate subsection (`Added`,
   `Changed`, or `Fixed`); do not create duplicate subsections.
   Documentation-only changes (e.g., `AGENTS.md`, `DEVELOPMENT.md`, `README.md`)
-  do NOT belong in the changelog.
+  do NOT belong in the changelog. A change with no effect a user can observe,
+  such as a rename of an internal function, needs no entry either.
 
 - Write each `CHANGELOG.md` entry for a user: one or two sentences about what
   changes for them, about as long as the neighboring entries, one bullet per
@@ -334,6 +335,12 @@ Public API layer.
   misses variants that the parser accepts, such as whitespace around `=`.
 - **Shared regex fragments**: One fragment, one constant. Define a reused
   fragment once as a named constant and interpolate it everywhere.
+- **Name a value by its role**: a filter line is the raw `||...^` text. A rule
+  body is that line without the markers, and it can contain a path. A
+  registrable domain is an eTLD+1. A group key is the value that groups other
+  values. A widest rule body is the one that covers the other rule bodies in
+  its group. A value used only as a map key is a group key, not a domain. A
+  suffix test on rule bodies is not a subdomain test.
 - **TypeScript for new code**: New source files should be written in TypeScript
   (`.ts`) under `src/`. Existing `.js` files are not migrated yet.
 

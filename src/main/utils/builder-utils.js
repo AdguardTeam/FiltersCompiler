@@ -11,12 +11,13 @@ import {
 const DOT = '.';
 
 /**
- * Modifies string to handle domains without rule markers
+ * Removes the base rule markers from a filter line.
  *
- * @param {string} rule - Rule in base adblock syntax.
- * @returns {string} - Domain without base rule markers.
+ * @param {string} line - Filter line in base adblock syntax.
+ * @returns {string} - Rule body: the line without `||` and `^`. The body can
+ * contain a path.
  */
-const removeRuleMarkers = (rule) => rule
+const getRuleBody = (line) => line
     .replace(RuleMasks.MASK_BASE_RULE, '')
     .replace(RuleMasks.MASK_RULE_SEPARATOR, '');
 
@@ -24,73 +25,84 @@ const removeRuleMarkers = (rule) => rule
  * Checks if the line is in base rule style syntax with no modifier, i.e.,
  * starts with `||` and ends with `^`.
  *
- * @param {string} rule - Rule to check.
- * @returns {boolean} - True if the rule is in base rule style syntax.
+ * @param {string} line - Filter line to check.
+ * @returns {boolean} - True if the line is in base rule style syntax.
  */
-const shouldOptimize = (rule) => {
-    return rule.startsWith(RuleMasks.MASK_BASE_RULE)
-        && rule.endsWith(RuleMasks.MASK_RULE_SEPARATOR);
+const shouldOptimize = (line) => {
+    return line.startsWith(RuleMasks.MASK_BASE_RULE)
+        && line.endsWith(RuleMasks.MASK_RULE_SEPARATOR);
 };
 
 /**
- * Returns the top level domain of the given domain.
+ * Returns the key that groups rule bodies by their registrable domain.
  *
- * @param {string} domain Domain to get the top level domain from.
+ * @param {string} ruleBody - Rule body to get the group key from.
  *
- * @returns {string} Top level domain.
+ * @returns {string} - Registrable domain (eTLD+1) of the rule body, or the
+ * rule body itself if `tldts` cannot parse a domain, for example, for an IP
+ * address or a single-label host.
  */
-const getTopLevelDomain = (domain) => {
-    const parsedDomain = parse(domain).domain;
-    return typeof parsedDomain === 'string' ? parsedDomain : domain;
+const getDomainGroupKey = (ruleBody) => {
+    const registrableDomain = parse(ruleBody).domain;
+    return typeof registrableDomain === 'string' ? registrableDomain : ruleBody;
 };
 
 /**
- * Finds the widest domains in the given list.
+ * Finds the widest rule bodies in the given set.
  *
- * @param {Set<string>} domains Set of domains to find the widest domains from.
+ * The function drops a rule body if it ends with a dot and a body that is
+ * already kept. For example, `example.com`, `sub1.example.com` and
+ * `abc.sub2.example.com` give `example.com`.
  *
- * @returns {Set<string>} Set of widest domains.
+ * This is a string suffix test, not a subdomain test. The function compares a
+ * body that contains a path by its end too.
+ *
+ * @param {Set<string>} ruleBodies - Set of rule bodies to find the widest
+ * bodies from.
+ *
+ * @returns {Set<string>} - Set of widest rule bodies.
  *
  * @example
  * - example.com, sub1.example.com, abc.sub2.example.com -> example.com
  * - example.org, example.com -> example.org, example.com
  */
-const findWidestDomains = (domains) => {
-    const sortedDomains = [...domains].sort((a, b) => {
+const findWidestRuleBodies = (ruleBodies) => {
+    const sortedBodies = [...ruleBodies].sort((a, b) => {
         return a.split(DOT).length - b.split(DOT).length;
     });
 
-    const result = new Set();
+    const widestBodies = new Set();
 
-    sortedDomains.forEach((domain) => {
-        let isSubdomain = false;
-        result.forEach((parent) => {
-            if (domain.endsWith(`${DOT}${parent}`)) {
-                isSubdomain = true;
+    sortedBodies.forEach((ruleBody) => {
+        let isCovered = false;
+        widestBodies.forEach((parentBody) => {
+            if (ruleBody.endsWith(`${DOT}${parentBody}`)) {
+                isCovered = true;
             }
         });
 
-        if (!isSubdomain) {
-            result.add(domain);
+        if (!isCovered) {
+            widestBodies.add(ruleBody);
         }
     });
 
-    return result;
+    return widestBodies;
 };
 
 /**
- * Checks whether a domain is a subdomain of one of the given wider domains.
+ * Checks if a rule body ends with a dot and one of the given wider rule
+ * bodies.
  *
- * @param {string} domain Domain to check.
- * @param {Set<string>} widerDomains Set of wider domains.
+ * @param {string} ruleBody - Rule body to check.
+ * @param {Set<string>} widestBodies - Set of wider rule bodies.
  *
- * @returns {boolean} `true` if `domain` is a subdomain of a wider domain.
+ * @returns {boolean} - `true` if `ruleBody` is covered by a wider rule body.
  */
-const isCoveredByWiderDomain = (domain, widerDomains) => {
+const isCoveredByWiderBody = (ruleBody, widestBodies) => {
     let isCovered = false;
 
-    widerDomains.forEach((widerDomain) => {
-        if (domain.endsWith(`${DOT}${widerDomain}`)) {
+    widestBodies.forEach((widerBody) => {
+        if (ruleBody.endsWith(`${DOT}${widerBody}`)) {
             isCovered = true;
         }
     });
@@ -107,7 +119,7 @@ export const optimizeDomainBlockingRules = async (lines) => {
     const linesToSkipOptimization = new Set();
     const hintedRuleIndexes = new Set();
     const keptRuleIndexes = new Set();
-    const rawDomainsToOptimize = new Set();
+    const ruleBodiesToOptimize = new Set();
 
     let pendingHint = null;
 
@@ -141,41 +153,42 @@ export const optimizeDomainBlockingRules = async (lines) => {
             return;
         }
 
-        const rawDomain = removeRuleMarkers(line);
-        rawDomainsToOptimize.add(rawDomain);
+        const ruleBody = getRuleBody(line);
+        ruleBodiesToOptimize.add(ruleBody);
     });
 
     /**
-     * Map of tld for all raw domains
+     * Rule bodies grouped by their domain group key.
+     *
      * @type {Map<string, Set<string>>}
      *
-     * It is needed to group rawDomains by top level domain
-     * so groups of related rawDomains can be optimized in parallel.
+     * A hinted rule must be compared only with the rule bodies of its own
+     * group. Therefore the groups are built before the lines are filtered.
      */
-    const topDomainsMap = new Map();
+    const ruleBodiesByGroup = new Map();
 
-    rawDomainsToOptimize.forEach((rawDomain) => {
-        const topLevelDomain = getTopLevelDomain(rawDomain);
+    ruleBodiesToOptimize.forEach((ruleBody) => {
+        const groupKey = getDomainGroupKey(ruleBody);
 
-        if (!topDomainsMap.has(topLevelDomain)) {
-            topDomainsMap.set(topLevelDomain, new Set([rawDomain]));
+        if (!ruleBodiesByGroup.has(groupKey)) {
+            ruleBodiesByGroup.set(groupKey, new Set([ruleBody]));
         } else {
-            topDomainsMap.get(topLevelDomain).add(rawDomain);
+            ruleBodiesByGroup.get(groupKey).add(ruleBody);
         }
     });
 
     /**
-     * Map of the widest domains for each top level domain group.
+     * Map of the widest rule bodies for each group.
      *
-     * A hinted rule must be compared only with the wider domains of its own
-     * group, as `findWidestDomains()` does.
+     * A hinted rule must be compared only with the wider rule bodies of its
+     * own group, as `findWidestRuleBodies()` does.
      *
      * @type {Map<string, Set<string>>}
      */
-    const widerDomainsByTopLevelDomain = new Map();
+    const widestBodiesByGroup = new Map();
 
-    topDomainsMap.forEach((rawDomains, topLevelDomain) => {
-        widerDomainsByTopLevelDomain.set(topLevelDomain, findWidestDomains(rawDomains));
+    ruleBodiesByGroup.forEach((ruleBodies, groupKey) => {
+        widestBodiesByGroup.set(groupKey, findWidestRuleBodies(ruleBodies));
     });
 
     // return lines in the order they were given
@@ -184,20 +197,20 @@ export const optimizeDomainBlockingRules = async (lines) => {
             return true;
         }
 
-        const domain = removeRuleMarkers(line);
-        const topLevelDomain = getTopLevelDomain(domain);
-        const widerDomains = widerDomainsByTopLevelDomain.get(topLevelDomain);
+        const ruleBody = getRuleBody(line);
+        const groupKey = getDomainGroupKey(ruleBody);
+        const widestBodies = widestBodiesByGroup.get(groupKey);
 
-        if (!widerDomains) {
+        if (!widestBodies) {
             // Only hinted rules can lack a group: every unhinted optimizable
-            // rule creates one for its own top level domain.
+            // rule creates one for its own group key.
             return true;
         }
 
-        if (widerDomains.has(domain)) {
+        if (widestBodies.has(ruleBody)) {
             return true;
         }
 
-        return hintedRuleIndexes.has(index) && !isCoveredByWiderDomain(domain, widerDomains);
+        return hintedRuleIndexes.has(index) && !isCoveredByWiderBody(ruleBody, widestBodies);
     });
 };
