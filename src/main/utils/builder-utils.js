@@ -94,13 +94,14 @@ const findWidestRuleBodies = (ruleBodies) => {
 };
 
 /**
- * Checks if a rule body ends with a dot and one of the given wider rule
+ * Checks if a rule body ends with a dot and one of the given widest rule
  * bodies.
  *
  * @param {string} ruleBody - Rule body to check.
- * @param {Set<string>} widestBodies - Set of wider rule bodies.
+ * @param {Set<string>} widestBodies - Set of widest rule bodies.
  *
- * @returns {boolean} - `true` if `ruleBody` is covered by a wider rule body.
+ * @returns {boolean} - `true` if `ruleBody` is covered by one of the widest
+ * rule bodies.
  */
 const isCoveredByWiderBody = (ruleBody, widestBodies) => {
     let isCovered = false;
@@ -184,7 +185,7 @@ export const optimizeDomainBlockingRules = async (lines) => {
     /**
      * Map of the widest rule bodies for each group.
      *
-     * A hinted rule must be compared only with the wider rule bodies of its
+     * A hinted rule must be compared only with the widest rule bodies of its
      * own group, as `findWidestRuleBodies()` does.
      *
      * @type {Map<string, Set<string>>}
