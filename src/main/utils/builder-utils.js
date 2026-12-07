@@ -13,13 +13,17 @@ const DOT = '.';
 /**
  * Removes the base rule markers from a filter line.
  *
+ * Expects a line that `shouldOptimize()` accepts: the leading `||` and the
+ * trailing `^` are removed by position, so a `^` inside the path is kept.
+ *
  * @param {string} line - Filter line in base adblock syntax.
- * @returns {string} - Rule body: the line without `||` and `^`. The body can
- * contain a path.
+ * @returns {string} - Rule body: the line without the leading `||` and the
+ * trailing `^`. The body can contain a path.
  */
-const getRuleBody = (line) => line
-    .replace(RuleMasks.MASK_BASE_RULE, '')
-    .replace(RuleMasks.MASK_RULE_SEPARATOR, '');
+const getRuleBody = (line) => line.slice(
+    RuleMasks.MASK_BASE_RULE.length,
+    -RuleMasks.MASK_RULE_SEPARATOR.length,
+);
 
 /**
  * Checks if the line is in base rule style syntax with no modifier, i.e.,

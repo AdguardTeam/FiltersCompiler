@@ -208,6 +208,16 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
         expect(result).toEqual(expectedOutput);
     });
 
+    it('Keeps a ^ inside the path when stripping the base markers', async () => {
+        const lines = [
+            '||example.com/a^b^',
+            '||sub.example.com/ab^^',
+        ];
+        const expectedOutput = [...lines];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
     it('Drops a hinted rule covered by an unhinted wider rule with a NOT_VALIDATE hint', async () => {
         const lines = [
             '||example.com^',
