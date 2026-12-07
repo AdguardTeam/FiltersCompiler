@@ -335,11 +335,6 @@ Public API layer.
   misses variants that the parser accepts, such as whitespace around `=`.
 - **Shared regex fragments**: One fragment, one constant. Define a reused
   fragment once as a named constant and interpolate it everywhere.
-- **Name a value by its role**: a filter line is the raw `||...^` text. A rule
-  body is that line without the markers, and it can contain a path. A
-  registrable domain is an eTLD+1. A group key is the value that groups other
-  values. A value used only as a map key is a group key, not a domain. A
-  suffix test on rule bodies is not a subdomain test.
 - **TypeScript for new code**: New source files should be written in TypeScript
   (`.ts`) under `src/`. Existing `.js` files are not migrated yet.
 
