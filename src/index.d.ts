@@ -10,16 +10,31 @@
  */
 
 /**
- * Platform configuration for a single platform.
+ * Platform configuration types and the patch API.
  */
-export interface PlatformConfig {
-    [key: string]: unknown;
-}
+import type {
+    PlatformsConfigPatch,
+} from './main/platforms-config.js';
+
+export type {
+    PlatformConfiguration,
+    PlatformConfigurationPatch,
+    PlatformConfigPatterns,
+    PlatformDefines,
+    PlatformEntry,
+    PlatformPatch,
+    PlatformReplacement,
+    PlatformsConfig,
+    PlatformsConfigPatch,
+    ReadonlyPlatformsConfig,
+} from './main/platforms-config.js';
 
 /**
  * Custom platform configurations keyed by platform name.
+ *
+ * @deprecated Use {@link PlatformsConfigPatch}.
  */
-export type CustomPlatformsConfig = Record<string, PlatformConfig>;
+export type CustomPlatformsConfig = PlatformsConfigPatch;
 
 /**
  * Compiles filter lists for all platforms.
@@ -30,8 +45,10 @@ export type CustomPlatformsConfig = Record<string, PlatformConfig>;
  * @param platformsPath Path for platform-specific output.
  * @param includedFilterIds Filter IDs to include; empty (default) processes all.
  * @param excludedFilterIds Filter IDs to exclude; empty (default) excludes none.
- * @param customPlatformsConfig Optional custom platform configurations.
+ * @param platformsConfigPatch Optional platform configuration patches.
  * @returns Promise that resolves when compilation is complete.
+ * @throws {PlatformsConfigError} When `platformsConfigPatch` is invalid.
+ * Thrown synchronously, before any file is read or written.
  */
 export function compile(
     path: string,
@@ -40,7 +57,7 @@ export function compile(
     platformsPath: string | null,
     includedFilterIds?: number[] | null,
     excludedFilterIds?: number[] | null,
-    customPlatformsConfig?: CustomPlatformsConfig,
+    platformsConfigPatch?: PlatformsConfigPatch,
 ): Promise<void>;
 
 /**
@@ -133,6 +150,13 @@ export function validateLocales(
     requiredLocales: string[],
     logFormat?: LocalesLogFormat,
 ): ValidateLocalesResult;
+
+export {
+    mergePlatformsConfig,
+    platformConfigPatterns,
+    platformsConfig,
+    PlatformsConfigError,
+} from './main/platforms-config.js';
 
 /**
  * TS2834: Unable to resolve './main/optimization' on the consumer side.

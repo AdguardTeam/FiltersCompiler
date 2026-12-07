@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `platformsConfig`, `platformConfigPatterns`, `mergePlatformsConfig()`,
+  and `PlatformsConfigError` as public exports, so a consumer can patch or add
+  a platform configuration without a compiler release. The defaults and the
+  merge result are frozen, except `RegExp` entries of `removeRulePatterns`,
+  which stay mutable so a stateful pattern keeps working.
+- Added the public platform configuration types, such as
+  `PlatformsConfigPatch`, `PlatformEntry`, and `ReadonlyPlatformsConfig`.
+
 ### Changed
 
 - HTML filtering rules (`$$`, `$@$`) are no longer kept for the Firefox
@@ -24,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An external `@include` URL must now use HTTP or HTTPS. A scheme-less value
   such as `user:pass@example.org/filter.txt` is rejected with an error that
   does not contain the credentials.
+- **BREAKING:** `compile()` now takes a `platformsConfigPatch` and merges it
+  over the defaults. An entry for an existing platform no longer replaces it:
+  omitted fields are inherited and `defines` merges flag by flag. Set a field
+  to `null` to remove it, or `defines: null` to clear the map. An invalid patch
+  throws `PlatformsConfigError`.
 - **BREAKING:** `engines.node` is now
   `^22.23.5 || ^24.22.1 || >=26.12.1`, so supported runtimes include the
   fix for CVE-2026-111497 (Brotli out-of-bounds write). Node.js
@@ -32,7 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- Deprecated `CustomPlatformsConfig` in favor of `PlatformsConfigPatch`.
+
 ### Removed
+
+- **BREAKING:** Removed the `PlatformConfig` type. Use `PlatformEntry` for a
+  full platform or `PlatformPatch` for a partial one.
 
 ### Fixed
 
