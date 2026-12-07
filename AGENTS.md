@@ -160,10 +160,10 @@ or use the Docker build with the `VERSION` build arg (see DEPLOYMENT.md).
 
 - When the task changes code in `src/`, update `CHANGELOG.md` in the
   `Unreleased` section. Add entries to the appropriate subsection (`Added`,
-  `Changed`, or `Fixed`); do not create duplicate subsections.
-  Documentation-only changes (e.g., `AGENTS.md`, `DEVELOPMENT.md`, `README.md`)
-  do NOT belong in the changelog. A change with no effect a user can observe,
-  such as a rename of an internal function, needs no entry either.
+  `Changed`, or `Fixed`); do not create duplicate subsections. An internal
+  change with no effect a user can observe, such as a rename of a private
+  function, needs no entry. Documentation-only changes (e.g., `AGENTS.md`,
+  `DEVELOPMENT.md`, `README.md`) do NOT belong in the changelog.
 
 - Write each `CHANGELOG.md` entry for a user: one or two sentences about what
   changes for them, about as long as the neighboring entries, one bullet per
