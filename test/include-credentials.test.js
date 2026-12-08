@@ -625,12 +625,21 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     });
 
-    it('warns for an indented preprocessor include that leaves the directory', async () => {
+    it.each([
+        '!#include ../common.txt',
+        '  !#include ../common.txt',
+    ])('warns for a preprocessor include in an included file that leaves the directory: %s', async (directive) => {
+        // `compile()` trims template lines before `include()` resolves them,
+        // so only a directive from an included file covers the trim in
+        // `warnAboutDroppedPreprocessorIncludes()`.
         const {
             result, error, log, consoleOutput,
         } = await runCompile(
-            '  !#include ../common.txt\n||inside.example^',
-            { '../common.txt': '||outside.example^' },
+            '@include "./local.txt"',
+            {
+                'local.txt': `${directive}\n||inside.example^`,
+                '../common.txt': '||outside.example^',
+            },
         );
 
         expect(error).toBeUndefined();
@@ -707,26 +716,6 @@ describe('credentials in @include URLs', () => {
         } = await runCompile(
             '!#include ../common.txt\n||inside.example^',
             { '../common.txt': '||outside.example^' },
-        );
-
-        expect(error).toBeUndefined();
-        expect(result.lines).toContain('||inside.example^');
-        expect(result.lines.join('\n')).not.toContain('outside.example');
-        expect(log).toContain(
-            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
-        );
-        expectNoCredentials(log, error, consoleOutput);
-    });
-
-    it('warns when an included file has a preprocessor include that leaves the directory', async () => {
-        const {
-            result, error, log, consoleOutput,
-        } = await runCompile(
-            '@include "./local.txt"',
-            {
-                'local.txt': '!#include ../common.txt\n||inside.example^',
-                '../common.txt': '||outside.example^',
-            },
         );
 
         expect(error).toBeUndefined();
