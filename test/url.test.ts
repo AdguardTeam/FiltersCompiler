@@ -410,6 +410,103 @@ describe('sanitizeError', () => {
         expect(sanitized.cause).toBe(sanitized);
     });
 
+    it('redacts an indirect cycle through a frozen error', () => {
+        // The frozen parent becomes a copy only after the traversal reaches
+        // the child, so the reference from the child back to the parent must
+        // be moved to the copy too, or the console prints the raw message.
+        const child = new Error('child');
+        const error = new Error('user:pass@example.org/f.txt');
+        const childProperties = child as unknown as Record<string, unknown>;
+        const errorProperties = error as unknown as Record<string, unknown>;
+        childProperties.parent = error;
+        errorProperties.child = child;
+        Object.freeze(error);
+
+        const sanitized = sanitizeError(error) as Error;
+        const sanitizedChild = (sanitized as unknown as Record<string, unknown>).child as Error;
+
+        expect(sanitized.message).toBe('example.org/f.txt');
+        expect(sanitizedChild.message).toBe('child');
+        expect((sanitizedChild as unknown as Record<string, unknown>).parent).toBe(sanitized);
+    });
+
+    it('relinks a cycle when only the nested frozen error needs a redaction', () => {
+        // The copy appears deeper than the reference back to it, so the
+        // parent copy also has to point the child copy at itself.
+        const outer = new Error('outer');
+        const child = new Error('child user:pass@example.org/f.txt');
+        const outerProperties = outer as unknown as Record<string, unknown>;
+        const childProperties = child as unknown as Record<string, unknown>;
+        outerProperties.child = child;
+        childProperties.parent = outer;
+        Object.freeze(outer);
+        Object.freeze(child);
+
+        const sanitized = sanitizeError(outer) as Error;
+        const sanitizedChild = (sanitized as unknown as Record<string, unknown>).child as Error;
+        const sanitizedChildProperties = sanitizedChild as unknown as Record<string, unknown>;
+
+        expect(sanitizedChild.message).toBe('child example.org/f.txt');
+        expect(sanitizedChildProperties.parent).toBe(sanitized);
+    });
+
+    it('copies a clean frozen error that references a redacted frozen error', () => {
+        // The child has nothing to redact, but its reference to the parent
+        // must point at the parent copy, so the child cannot stay unchanged.
+        const error = new Error('user:pass@example.org/f.txt');
+        const child = Object.freeze(Object.assign(new Error('child'), { parent: error }));
+        (error as unknown as Record<string, unknown>).child = child;
+        Object.freeze(error);
+
+        const sanitized = sanitizeError(error) as Error;
+        const sanitizedChild = (sanitized as unknown as Record<string, unknown>).child as Error;
+
+        expect(sanitizedChild).not.toBe(child);
+        expect(sanitizedChild.message).toBe('child');
+        expect((sanitizedChild as unknown as Record<string, unknown>).parent).toBe(sanitized);
+    });
+
+    it('redacts a frozen array that points back to a frozen error', () => {
+        // The array needs no redaction, but its reference to the copied error
+        // must move to the copy, so the relinking pass copies the frozen
+        // array.
+        const output: unknown[] = [];
+        const error = new Error('user:pass@example.org/f.txt');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.output = output;
+        output.push(error);
+        Object.freeze(output);
+        Object.freeze(error);
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+        const sanitizedOutput = sanitized.output as unknown[];
+
+        expect((sanitized as unknown as Error).message).toBe('example.org/f.txt');
+        expect(sanitizedOutput[0]).toBe(sanitized);
+        expect(Object.isFrozen(sanitizedOutput)).toBe(false);
+    });
+
+    it('redacts a frozen plain object that points back to a frozen error', () => {
+        // The object needs no redaction, but its reference to the copied
+        // error must move to the copy, so the relinking pass copies the
+        // frozen object.
+        const details: Record<string, unknown> = {};
+        const error = new Error('user:pass@example.org/f.txt');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.details = details;
+        details.parent = error;
+        Object.freeze(details);
+        Object.freeze(error);
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+        const sanitizedDetails = sanitized.details as Record<string, unknown>;
+
+        expect((sanitized as unknown as Error).message).toBe('example.org/f.txt');
+        expect(sanitizedDetails).not.toBe(details);
+        expect(sanitizedDetails.parent).toBe(sanitized);
+        expect(Object.isFrozen(sanitizedDetails)).toBe(false);
+    });
+
     it('redacts a frozen array that needs a redaction', () => {
         const error = new Error('x');
         const properties = error as unknown as Record<string, unknown>;

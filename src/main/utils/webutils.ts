@@ -194,6 +194,151 @@ const copyError = (error: Error): Error => {
 };
 
 /**
+ * Rewrites the slots of an error, an array, or a plain object.
+ *
+ * A frozen container that needs a change becomes a mutable copy, because a
+ * write to a frozen object throws in an ES module. The redacted value of the
+ * container goes to the map, so a reference that is reached again can reuse
+ * it.
+ *
+ * @param value Container to rewrite.
+ * @param seen Redacted value of each processed object.
+ * @param rewriteSlot Returns the rewritten value of a container slot.
+ *
+ * @returns Rewritten container.
+ */
+const rewriteContainer = (
+    value: object,
+    seen: WeakMap<object, unknown>,
+    rewriteSlot: (slot: unknown) => unknown,
+): unknown => {
+    if (value instanceof Error) {
+        const message = rewriteSlot(value.message) as string;
+        const stack = value.stack === undefined ? undefined : rewriteSlot(value.stack) as string;
+        const properties = value as unknown as Record<string, unknown>;
+
+        const sanitizedProperties = new Map<string, unknown>();
+        Object.keys(value).forEach((property) => {
+            sanitizedProperties.set(property, rewriteSlot(properties[property]));
+        });
+
+        const cause = value.cause === undefined
+            ? undefined
+            : rewriteSlot(value.cause);
+
+        const errors = value instanceof AggregateError ? value.errors : undefined;
+        const sanitizedErrors = errors?.map((nestedError) => rewriteSlot(nestedError));
+
+        const isChanged = message !== value.message
+            || stack !== value.stack
+            || cause !== value.cause
+            || (errors !== undefined
+                && sanitizedErrors !== undefined
+                && sanitizedErrors.some((nestedError, index) => nestedError !== errors[index]))
+            || [...sanitizedProperties].some(
+                ([property, sanitizedValue]) => sanitizedValue !== properties[property],
+            );
+
+        // A frozen error without a change is returned as is, because a write
+        // would throw in an ES module.
+        if (!isChanged) {
+            return value;
+        }
+
+        const target = Object.isFrozen(value) ? copyError(value) : value;
+        const targetProperties = target as unknown as Record<string, unknown>;
+
+        seen.set(value, target);
+
+        if (target.message !== message) {
+            target.message = message;
+        }
+
+        if (target.stack !== stack) {
+            target.stack = stack;
+        }
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            if (targetProperties[property] !== sanitizedValue) {
+                targetProperties[property] = sanitizedValue;
+            }
+        });
+
+        if (target.cause !== cause) {
+            target.cause = cause;
+        }
+
+        if (target instanceof AggregateError && sanitizedErrors !== undefined) {
+            target.errors = sanitizedErrors;
+        }
+
+        return target;
+    }
+
+    if (Array.isArray(value)) {
+        const elements: unknown[] = value;
+        const sanitizedElements = elements.map((element) => rewriteSlot(element));
+        const isChanged = sanitizedElements.some(
+            (sanitizedElement, index) => sanitizedElement !== elements[index],
+        );
+
+        if (!isChanged) {
+            return value;
+        }
+
+        // A write to a frozen array throws in an ES module, so a changed
+        // frozen array becomes a mutable copy.
+        const target: unknown[] = Object.isFrozen(elements) ? [...elements] : elements;
+
+        seen.set(value, target);
+
+        sanitizedElements.forEach((sanitizedElement, index) => {
+            if (target[index] !== sanitizedElement) {
+                target[index] = sanitizedElement;
+            }
+        });
+
+        return target;
+    }
+
+    if (isPlainObject(value)) {
+        const sanitizedProperties = new Map<string, unknown>();
+        Object.keys(value).forEach((property) => {
+            sanitizedProperties.set(property, rewriteSlot(value[property]));
+        });
+
+        const isChanged = [...sanitizedProperties].some(
+            ([property, sanitizedValue]) => sanitizedValue !== value[property],
+        );
+
+        if (!isChanged) {
+            return value;
+        }
+
+        // A write to a frozen object throws in an ES module, so a changed
+        // frozen object becomes a mutable copy that keeps its prototype.
+        const target: Record<string, unknown> = Object.isFrozen(value)
+            ? Object.assign(
+                Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>,
+                value,
+            )
+            : value;
+
+        seen.set(value, target);
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            if (target[property] !== sanitizedValue) {
+                target[property] = sanitizedValue;
+            }
+        });
+
+        return target;
+    }
+
+    return value;
+};
+
+/**
  * Removes credentials from an error message, stack, own enumerable
  * properties, cause, and `AggregateError` entries.
  *
@@ -227,152 +372,88 @@ const sanitizeErrorValue = (value: unknown, seen: WeakMap<object, unknown>): unk
     // replaces this entry once it is created.
     seen.set(value, value);
 
-    if (value instanceof Error) {
-        const message = sanitizeText(value.message);
-        const stack = value.stack ? sanitizeText(value.stack) : value.stack;
-        const properties = value as unknown as Record<string, unknown>;
+    return rewriteContainer(value, seen, (slot) => sanitizeErrorValue(slot, seen));
+};
 
-        const sanitizedProperties = new Map<string, unknown>();
-        Object.keys(value).forEach((property) => {
-            sanitizedProperties.set(property, sanitizeErrorValue(properties[property], seen));
-        });
+/**
+ * State of a relinking pass over a sanitized error graph.
+ */
+type RelinkState = {
+    /**
+     * Whether the current pass changed a reference.
+     */
+    isChanged: boolean;
+};
 
-        const cause = value.cause === undefined
-            ? undefined
-            : sanitizeErrorValue(value.cause, seen);
-
-        const errors = value instanceof AggregateError ? value.errors : undefined;
-        const sanitizedErrors = errors?.map((nestedError) => sanitizeErrorValue(nestedError, seen));
-
-        const isChanged = message !== value.message
-            || stack !== value.stack
-            || cause !== value.cause
-            || (errors !== undefined
-                && sanitizedErrors !== undefined
-                && sanitizedErrors.some((nestedError, index) => nestedError !== errors[index]))
-            || [...sanitizedProperties].some(
-                ([property, sanitizedValue]) => sanitizedValue !== properties[property],
-            );
-
-        // A frozen error without a change is returned as is, because a write
-        // would throw in an ES module.
-        if (!isChanged) {
-            return value;
-        }
-
-        const target = Object.isFrozen(value) ? copyError(value) : value;
-        const targetProperties = target as unknown as Record<string, unknown>;
-
-        // The recursion registered the original for a reference back to this
-        // error, so point that reference at the copy.
-        const replaceSelfReference = (sanitizedValue: unknown): unknown => (
-            sanitizedValue === value ? target : sanitizedValue
-        );
-
-        seen.set(value, target);
-
-        if (target.message !== message) {
-            target.message = message;
-        }
-
-        if (target.stack !== stack) {
-            target.stack = stack;
-        }
-
-        sanitizedProperties.forEach((sanitizedValue, property) => {
-            const replacement = replaceSelfReference(sanitizedValue);
-            if (targetProperties[property] !== replacement) {
-                targetProperties[property] = replacement;
-            }
-        });
-
-        const replacementCause = replaceSelfReference(cause);
-        if (target.cause !== replacementCause) {
-            target.cause = replacementCause;
-        }
-
-        if (target instanceof AggregateError && sanitizedErrors !== undefined) {
-            target.errors = sanitizedErrors.map(replaceSelfReference);
-        }
-
-        return target;
+/**
+ * Points the references of a sanitized value at redacted values.
+ *
+ * A reference that resolves to a different object marks the pass as changed,
+ * so the caller repeats the pass until every reference is final.
+ *
+ * @param value Value to relink.
+ * @param seen Redacted value of each processed object.
+ * @param state Relinking pass state.
+ * @param visited Objects already visited in the current pass.
+ *
+ * @returns Value with every reference pointing at a redacted value.
+ */
+const relinkSanitizedValue = (
+    value: unknown,
+    seen: WeakMap<object, unknown>,
+    state: RelinkState,
+    visited: WeakSet<object>,
+): unknown => {
+    if (typeof value !== 'object' || value === null) {
+        return value;
     }
 
-    if (Array.isArray(value)) {
-        const elements: unknown[] = value;
-        const sanitizedElements = elements.map((element) => sanitizeErrorValue(element, seen));
-        const isChanged = sanitizedElements.some(
-            (sanitizedElement, index) => sanitizedElement !== elements[index],
-        );
+    const redacted = seen.has(value) ? seen.get(value) as unknown : value;
 
-        if (!isChanged) {
-            return elements;
-        }
-
-        // A write to a frozen array throws in an ES module, so a changed
-        // frozen array becomes a mutable copy.
-        const target: unknown[] = Object.isFrozen(elements) ? [...elements] : elements;
-
-        // The recursion registered the original for a reference back to this
-        // array, so point that reference at the copy.
-        const replaceSelfReference = (sanitizedElement: unknown): unknown => (
-            sanitizedElement === elements ? target : sanitizedElement
-        );
-
-        seen.set(elements, target);
-
-        sanitizedElements.forEach((sanitizedElement, index) => {
-            const replacement = replaceSelfReference(sanitizedElement);
-            if (target[index] !== replacement) {
-                target[index] = replacement;
-            }
-        });
-
-        return target;
+    if (typeof redacted !== 'object' || redacted === null || visited.has(redacted)) {
+        return redacted;
     }
 
-    if (isPlainObject(value)) {
-        const sanitizedProperties = new Map<string, unknown>();
-        Object.keys(value).forEach((property) => {
-            sanitizedProperties.set(property, sanitizeErrorValue(value[property], seen));
-        });
+    visited.add(redacted);
 
-        const isChanged = [...sanitizedProperties].some(
-            ([property, sanitizedValue]) => sanitizedValue !== value[property],
-        );
+    return rewriteContainer(redacted, seen, (slot) => {
+        const sanitizedSlot = relinkSanitizedValue(slot, seen, state, visited);
 
-        if (!isChanged) {
-            return value;
+        if (sanitizedSlot !== slot) {
+            state.isChanged = true;
         }
 
-        // A write to a frozen object throws in an ES module, so a changed
-        // frozen object becomes a mutable copy that keeps its prototype.
-        const target: Record<string, unknown> = Object.isFrozen(value)
-            ? Object.assign(
-                Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>,
-                value,
-            )
-            : value;
+        return sanitizedSlot;
+    });
+};
 
-        // The recursion registered the original for a reference back to this
-        // object, so point that reference at the copy.
-        const replaceSelfReference = (sanitizedValue: unknown): unknown => (
-            sanitizedValue === value ? target : sanitizedValue
-        );
+/**
+ * Points every reference in a sanitized graph at the redacted value of its
+ * target.
+ *
+ * The sanitizing pass can reach a reference to a container before it knows
+ * that the container must be copied: a reference in a cycle is processed
+ * before the redacted value of the target exists, and a container can need a
+ * copy only because a nested reference changed. The pass repeats until no
+ * reference changes, because a changed reference can make a frozen container
+ * need a copy too.
+ *
+ * @param value Sanitized graph.
+ * @param seen Redacted value of each processed object.
+ *
+ * @returns Sanitized graph with every reference pointing at a redacted value.
+ */
+const relinkSanitizedGraph = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
+    let root = value;
+    const state: RelinkState = { isChanged: true };
 
-        seen.set(value, target);
+    while (state.isChanged) {
+        state.isChanged = false;
 
-        sanitizedProperties.forEach((sanitizedValue, property) => {
-            const replacement = replaceSelfReference(sanitizedValue);
-            if (target[property] !== replacement) {
-                target[property] = replacement;
-            }
-        });
-
-        return target;
+        root = relinkSanitizedValue(root, seen, state, new WeakSet());
     }
 
-    return value;
+    return root;
 };
 
 /**
@@ -381,16 +462,26 @@ const sanitizeErrorValue = (value: unknown, seen: WeakMap<object, unknown>): unk
  * The dependency handles nested errors, frozen properties, and a known download
  * URL. The compiler's text pass then covers unknown scheme-less values too. A
  * non-`Error` value stays unchanged: `execFileSync` throws only `Error`
- * instances.
+ * instances. A frozen container that needs no change keeps its identity, and
+ * one that does becomes a mutable copy; a reference that points back into the
+ * graph is moved to the copy, so a cycle cannot keep a reference to an
+ * original with credentials.
  *
  * @param error Error to sanitize.
  * @param knownUrl Download URL whose credentials can contain any character.
  *
  * @returns Sanitized error or the original value when it is not an `Error`.
  */
-export const sanitizeError = (error: unknown, knownUrl?: string): unknown => (error instanceof Error
-    ? sanitizeErrorValue(redactErrorCredentials(error, knownUrl), new WeakMap())
-    : error);
+export const sanitizeError = (error: unknown, knownUrl?: string): unknown => {
+    if (!(error instanceof Error)) {
+        return error;
+    }
+
+    const seen = new WeakMap<object, unknown>();
+    const sanitized = sanitizeErrorValue(redactErrorCredentials(error, knownUrl), seen);
+
+    return relinkSanitizedGraph(sanitized, seen);
+};
 
 /**
  * Sanitizes an error from a download.
