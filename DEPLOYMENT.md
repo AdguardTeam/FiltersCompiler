@@ -40,12 +40,13 @@ In short:
 
 ## CI/CD
 
-| Workflow              | Trigger                                | Purpose                                                                                                     |
-| --------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `ci.yml`              | PRs and pushes to `master`             | Lint, test, build in Docker (Node.js 22.23) and on Node.js 22.23.5 and 24; uploads `filters-compiler.tgz`   |
-| `prepare-release.yml` | Manual (`workflow_dispatch` with tag)  | Open a release-bump PR that finalizes `CHANGELOG.md`                                                        |
-| `publish-release.yml` | PR merged to `master` or manual re-run | Tag, build, publish to npm, mirror, create GitHub Release, notify Slack                                     |
-| `mirror.yml`          | Push to `master`                       | Mirror commits to `AdguardTeam/FiltersCompiler`                                                             |
+| Workflow                    | Trigger                                | Purpose                                                                                                   |
+| --------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                    | PRs and pushes to `master`             | Lint, test, build in Docker (Node.js 22.23) and on Node.js 22.23.5 and 24; uploads `filters-compiler.tgz` |
+| `prepare-release.yml`       | Manual (`workflow_dispatch` with tag)  | Open a release-bump PR that finalizes `CHANGELOG.md`                                                      |
+| `publish-release.yml`       | PR merged to `master` or manual re-run | Tag, build, publish to npm, mirror, create GitHub Release, notify Slack                                   |
+| `mirror.yml`                | Push to `master`                       | Mirror commits to `AdguardTeam/FiltersCompiler`                                                           |
+| `cleanup-merged-branch.yml` | `pull_request: closed`                 | Delete the merged PR head branch unless it matches the keep-list; `delete_branch_on_merge` stays disabled |
 
 A manual run of `prepare-release.yml` shows the requested tag in the
 Actions run list, for example `Prepare release v3.3.0`.
