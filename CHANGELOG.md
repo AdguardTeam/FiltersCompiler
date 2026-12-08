@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+## [4.2.0] - 2026-12-08
+
+### Fixed
+
 - The `/optimizeDomainBlockingRules` option no longer drops a rule whose path
   contains `^` as redundant with a rule for a parent domain, e.g.
   `||sub.example.com/ab^^` is kept next to `||example.com/a^b^`.
-
-### Security
 
 ## [4.2.0-beta.0] - 2026-12-07
 
@@ -1329,7 +1333,8 @@ sourcePath, 'retrieval', { cause })` (or `'validation'`).
 [@adguard/scriptlets]: https://github.com/AdguardTeam/Scriptlets/blob/master/CHANGELOG.md
 [@adguard/tsurlfilter]: https://github.com/AdguardTeam/tsurlfilter/blob/master/packages/tsurlfilter/CHANGELOG.md
 [@adguard/logger]: https://github.com/AdguardTeam/tsurlfilter/blob/master/packages/logger/CHANGELOG.md
-[Unreleased]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.2.0-beta.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.2.0-beta.0...v4.2.0
 [4.2.0-beta.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.1.0...v4.2.0-beta.0
 [4.1.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.1.0-beta.0...v4.1.0
 [4.1.0-beta.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.0.0...v4.1.0-beta.0
