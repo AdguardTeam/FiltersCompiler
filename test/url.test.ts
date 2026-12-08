@@ -337,6 +337,18 @@ describe('sanitizeError', () => {
         expect(error.errors[0].message).toBe('inner https://example.org/f.txt');
     });
 
+    it('removes scheme-less credentials from errors in an AggregateError', () => {
+        // The dependency leaves a scheme-less value in its default pass, so
+        // only the compiler traversal redacts this entry.
+        const error = new AggregateError([
+            new Error('inner user:pass@example.org/f.txt'),
+        ], 'aggregate');
+
+        sanitizeError(error);
+
+        expect(error.errors[0].message).toBe('inner example.org/f.txt');
+    });
+
     it('sanitizes a frozen error without throwing', () => {
         const error = Object.freeze(new Error('frozen https://user:pass@example.org/f.txt'));
 
@@ -367,6 +379,33 @@ describe('sanitizeError', () => {
         expect(sanitized).not.toBe(error);
         expect(sanitized.message).toBe('frozen example.org/f.txt');
         expect(Object.isFrozen(sanitized)).toBe(false);
+    });
+
+    it('redacts one frozen error referenced twice', () => {
+        // The second reference must see the redacted copy, not the original,
+        // because the console prints both properties.
+        const shared = Object.freeze(new Error('user:pass@example.org/f.txt'));
+        const outer = new Error('outer');
+        const properties = outer as unknown as Record<string, unknown>;
+        properties.first = shared;
+        properties.second = shared;
+
+        sanitizeError(outer);
+
+        expect((properties.first as Error).message).toBe('example.org/f.txt');
+        expect(properties.second).toBe(properties.first);
+    });
+
+    it('redacts a cause of a frozen error that points to itself', () => {
+        const error = new Error('user:pass@example.org/f.txt');
+        error.cause = error;
+        Object.freeze(error);
+
+        const sanitized = sanitizeError(error) as Error;
+
+        expect(sanitized).not.toBe(error);
+        expect(sanitized.message).toBe('example.org/f.txt');
+        expect(sanitized.cause).toBe(sanitized);
     });
 
     it('uses a known URL to redact a password with leading whitespace', () => {

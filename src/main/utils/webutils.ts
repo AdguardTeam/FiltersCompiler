@@ -195,28 +195,36 @@ const copyError = (error: Error): Error => {
 
 /**
  * Removes credentials from an error message, stack, own enumerable
- * properties, and cause.
+ * properties, cause, and `AggregateError` entries.
  *
  * The console prints these properties when it inspects an error, so the
  * `stdout`, `stderr`, and `output` properties of an `execFileSync` error must
  * not keep the userinfo component. Plain objects and arrays are redacted
- * recursively, and a `seen` set stops on cycles.
+ * recursively. The map keeps the redacted value of each processed object, so a
+ * repeated or cyclic reference sees the same redacted value.
  *
  * @param value Value to sanitize.
- * @param seen Objects that are already processed.
+ * @param seen Redacted value of each processed object.
  *
  * @returns Sanitized value.
  */
-const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
+const sanitizeErrorValue = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
     if (typeof value === 'string') {
         return sanitizeText(value);
     }
 
-    if (typeof value !== 'object' || value === null || seen.has(value)) {
+    if (typeof value !== 'object' || value === null) {
         return value;
     }
 
-    seen.add(value);
+    if (seen.has(value)) {
+        return seen.get(value);
+    }
+
+    // Register the original before the recursion, so a cycle that leads back
+    // to it ends here instead of overflowing the stack. A redacted copy
+    // replaces this entry once it is created.
+    seen.set(value, value);
 
     if (value instanceof Error) {
         const message = sanitizeText(value.message);
@@ -232,9 +240,15 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
             ? undefined
             : sanitizeErrorValue(value.cause, seen);
 
+        const errors = value instanceof AggregateError ? value.errors : undefined;
+        const sanitizedErrors = errors?.map((nestedError) => sanitizeErrorValue(nestedError, seen));
+
         const isChanged = message !== value.message
             || stack !== value.stack
             || cause !== value.cause
+            || (errors !== undefined
+                && sanitizedErrors !== undefined
+                && sanitizedErrors.some((nestedError, index) => nestedError !== errors[index]))
             || [...sanitizedProperties].some(
                 ([property, sanitizedValue]) => sanitizedValue !== properties[property],
             );
@@ -248,6 +262,14 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
         const target = Object.isFrozen(value) ? copyError(value) : value;
         const targetProperties = target as unknown as Record<string, unknown>;
 
+        // The recursion registered the original for a reference back to this
+        // error, so point that reference at the copy.
+        const replaceSelfReference = (sanitizedValue: unknown): unknown => (
+            sanitizedValue === value ? target : sanitizedValue
+        );
+
+        seen.set(value, target);
+
         if (target.message !== message) {
             target.message = message;
         }
@@ -257,13 +279,19 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
         }
 
         sanitizedProperties.forEach((sanitizedValue, property) => {
-            if (targetProperties[property] !== sanitizedValue) {
-                targetProperties[property] = sanitizedValue;
+            const replacement = replaceSelfReference(sanitizedValue);
+            if (targetProperties[property] !== replacement) {
+                targetProperties[property] = replacement;
             }
         });
 
-        if (target.cause !== cause) {
-            target.cause = cause;
+        const replacementCause = replaceSelfReference(cause);
+        if (target.cause !== replacementCause) {
+            target.cause = replacementCause;
+        }
+
+        if (target instanceof AggregateError && sanitizedErrors !== undefined) {
+            target.errors = sanitizedErrors.map(replaceSelfReference);
         }
 
         return target;
@@ -271,7 +299,10 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
 
     if (Array.isArray(value)) {
         value.forEach((element, index) => {
-            value[index] = sanitizeErrorValue(element, seen);
+            const sanitizedElement = sanitizeErrorValue(element, seen);
+            if (value[index] !== sanitizedElement) {
+                value[index] = sanitizedElement;
+            }
         });
 
         return value;
@@ -279,7 +310,10 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
 
     if (isPlainObject(value)) {
         Object.keys(value).forEach((property) => {
-            value[property] = sanitizeErrorValue(value[property], seen);
+            const sanitizedValue = sanitizeErrorValue(value[property], seen);
+            if (value[property] !== sanitizedValue) {
+                value[property] = sanitizedValue;
+            }
         });
 
         return value;
@@ -302,7 +336,7 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
  * @returns Sanitized error or the original value when it is not an `Error`.
  */
 export const sanitizeError = (error: unknown, knownUrl?: string): unknown => (error instanceof Error
-    ? sanitizeErrorValue(redactErrorCredentials(error, knownUrl), new WeakSet())
+    ? sanitizeErrorValue(redactErrorCredentials(error, knownUrl), new WeakMap())
     : error);
 
 /**
