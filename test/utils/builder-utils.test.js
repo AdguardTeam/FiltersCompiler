@@ -178,7 +178,7 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
         expect(result).toEqual(expectedOutput);
     });
 
-    it('Does not compare a hinted rule with a wider domain from another TLD group', async () => {
+    it('Does not compare a hinted rule with a wider rule body from another group', async () => {
         const lines = [
             '||example.com^',
             '!+ PLATFORM(ios)',
@@ -195,7 +195,7 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
         expect(result).toEqual(expectedOutput);
     });
 
-    it('Keeps an unhinted rule from another TLD group', async () => {
+    it('Keeps an unhinted rule from another group', async () => {
         const lines = [
             '||example.com^',
             '||cdn.example.org/proxy/pixel.example.com^',
@@ -204,6 +204,16 @@ describe('optimizeDomainBlockingRules options of include directive', () => {
             '||example.com^',
             '||cdn.example.org/proxy/pixel.example.com^',
         ];
+        const result = await optimizeDomainBlockingRules(lines);
+        expect(result).toEqual(expectedOutput);
+    });
+
+    it('Keeps a ^ inside the path when stripping the base markers', async () => {
+        const lines = [
+            '||example.com/a^b^',
+            '||sub.example.com/ab^^',
+        ];
+        const expectedOutput = [...lines];
         const result = await optimizeDomainBlockingRules(lines);
         expect(result).toEqual(expectedOutput);
     });

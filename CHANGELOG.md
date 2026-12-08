@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `/optimizeDomainBlockingRules` option no longer drops a rule whose path
+  contains `^` as redundant with a rule for a parent domain, e.g.
+  `||sub.example.com/ab^^` is kept next to `||example.com/a^b^`.
+
 ### Security
 
 ## [4.2.0-beta.0] - 2026-12-07
