@@ -27,7 +27,11 @@ const ABSOLUTE_URL = /^[a-z]+:\/\//i;
  */
 export class RemoteIncludeError extends Error {
     /**
-     * URL of the include directive that failed to resolve.
+     * Redacted URL of the include directive that failed to resolve.
+     *
+     * The error becomes the `cause` of the build error, and a console
+     * inspection prints the own properties of a cause, so the userinfo
+     * component must not stay here.
      */
     public readonly url: string;
 
@@ -38,10 +42,11 @@ export class RemoteIncludeError extends Error {
      * @param cause Underlying error.
      */
     constructor(url: string, cause: unknown) {
+        const sanitizedUrl = stripUrlCredentials(url);
         const reason = cause instanceof Error ? cause.message : String(cause);
-        super(`Error resolving remote include '${stripUrlCredentials(url)}': ${reason}`);
+        super(`Error resolving remote include '${sanitizedUrl}': ${reason}`);
         this.name = 'RemoteIncludeError';
-        this.url = url;
+        this.url = sanitizedUrl;
     }
 }
 

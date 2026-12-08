@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Credentials in a URL whose password starts with digits and then contains
   `?` or `#` are now removed from logs and error messages.
+- A remote `!#include` that cannot be resolved no longer exposes its URL
+  credentials when the build error is logged or inspected.
 
 ## [4.2.0-beta.0] - 2026-12-07
 

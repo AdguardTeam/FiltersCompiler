@@ -14,6 +14,7 @@ import childProcess, { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import util from 'node:util';
 
 import { FiltersDownloader } from '@adguard/filters-downloader';
 
@@ -250,10 +251,14 @@ describe('credentials in @include URLs', () => {
     const expectNoCredentials = (log, error, consoleOutput) => {
         const secrets = [USERNAME, PASSWORD, DIGIT_FIRST_PASSWORD, DIGIT_FIRST_SLASH_PASSWORD];
         const consoleText = consoleOutput.join('\n');
+        // A console inspection prints the own properties of an error and of
+        // every `cause`, which `String(error.stack)` does not cover.
+        const errorInspection = error ? util.inspect(error, { depth: null }) : '';
 
         secrets.forEach((secret) => {
             expect(log).not.toContain(secret);
             expect(consoleText).not.toContain(secret);
+            expect(errorInspection).not.toContain(secret);
 
             if (error) {
                 expect(String(error.stack)).not.toContain(secret);
@@ -597,6 +602,18 @@ describe('credentials in @include URLs', () => {
 
         expect(error).toBeInstanceOf(Error);
         expect(String(error.stack)).toContain('!#include');
+        expectNoCredentials(log, error, consoleOutput);
+    }, 30000);
+
+    it('does not keep the raw include URL in the cause of a failed remote !#include', async () => {
+        // The compiler rethrows the include error with the original as
+        // `cause`, and a console inspection prints the own properties of every
+        // cause, so the include error must not keep the raw URL.
+        const { error, log, consoleOutput } = await runBuild(
+            `!#include ${credentialsUrl}/missing.txt`,
+        );
+
+        expect(error).toBeInstanceOf(Error);
         expectNoCredentials(log, error, consoleOutput);
     }, 30000);
 
