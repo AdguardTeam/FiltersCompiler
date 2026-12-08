@@ -325,8 +325,7 @@ Public API layer.
   `.ts` files are exempt: the rule is off there.
 - **Downloader helpers**: Use public `@adguard/filters-downloader` helpers for
   URL credential redaction and include-path containment instead of duplicating
-  their logic. Keep compiler-specific handling for deferred includes and
-  unknown scheme-less error text.
+  their logic. Keep compiler-specific handling for deferred includes.
 - **Useless escape characters**: Not flagged.
 - **Param reassignment**: Permitted.
 - **Prefer destructuring**: Encouraged for objects in variable declarations,

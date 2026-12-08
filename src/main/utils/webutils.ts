@@ -74,114 +74,23 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
  * Matches a URL that starts with a scheme and a slash or a backslash, for
  * example `https://`, `https:/`, or `https:\`.
  *
- * The scheme-less fallback in {@link sanitizeUrl} handles a value such as
+ * The known-URL pass in {@link sanitizeUrl} handles a value such as
  * `user:pass@example.org`, which has a colon but no slash after it. A real URL
- * can contain a `name:value@` segment in a path or a query, so the fallback
- * must not run on it: the sanitized value is logged and put into the error,
- * and it must name the URL that was requested.
+ * can contain a `name:value@` segment in a path or a query, so the pass must
+ * not run on it: the sanitized value is logged and put into the error, and it
+ * must name the URL that was requested.
  */
 const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 
 /**
- * Placeholder scheme for the dependency helper.
- *
- * The custom fallback handles a known download source whose password starts
- * with whitespace. General scheme-less text redaction intentionally leaves
- * that form unchanged. The fallback parses each candidate with this
- * placeholder scheme, then removes the placeholder from the result.
- */
-const PLACEHOLDER_SCHEME = 'http://';
-
-/**
- * Checks that a value can start with a userinfo component.
- *
- * A userinfo component has a colon between the username and the password. A
- * scheme-less value can be a local path whose file name contains an at sign,
- * for example `filters/user@example.txt`. The dependency helper removes that
- * at sign as a username when a scheme is present, so the fallback must not try
- * such a value.
- *
- * @param value Value that the dependency helper parses with a placeholder
- * scheme.
- *
- * @returns `true` if a colon precedes an at sign.
- */
-const startsWithUserinfo = (value: string): boolean => {
-    const colonIndex = value.indexOf(':');
-    const atSignIndex = value.indexOf('@');
-
-    return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
-};
-
-/**
- * Returns the offsets at which a userinfo component can start in a value
- * without a scheme.
- *
- * The value can start with the userinfo, as in
- * `user:pass@example.org/filter.txt`, or a path can precede it, as in
- * `sub/user:pass@example.org/filter.txt`. A password cannot contain a slash in
- * a URL with a scheme, but a malformed password can, for example
- * `admin:2024#Se/cret@example.org/filter.txt`, so a match that stops at a
- * path separator misses it. The offsets are the start and every position after
- * a slash or a backslash, and the dependency helper decides whether a suffix
- * has userinfo.
- *
- * @param url URL without a scheme.
- *
- * @returns Offsets from the start to the end of the value.
- */
-const getUserinfoStartOffsets = (url: string): number[] => {
-    const offsets = [0];
-
-    for (let index = 0; index < url.length; index += 1) {
-        if (url[index] === '/' || url[index] === '\\') {
-            offsets.push(index + 1);
-        }
-    }
-
-    return offsets;
-};
-
-/**
- * Removes the userinfo component from a value without a scheme at the given
- * offset.
- *
- * @param url Value without a scheme.
- * @param offset Offset at which a userinfo component can start.
- *
- * @returns Value without the userinfo component, or `undefined` if the offset
- * has no userinfo.
- */
-const sanitizeUserinfoAt = (url: string, offset: number): string | undefined => {
-    const candidate = url.slice(offset);
-
-    if (!startsWithUserinfo(candidate)) {
-        return undefined;
-    }
-
-    const valueWithPlaceholder = `${PLACEHOLDER_SCHEME}${candidate}`;
-    const sanitizedValue = stripUrlCredentials(valueWithPlaceholder);
-
-    if (sanitizedValue === valueWithPlaceholder) {
-        return undefined;
-    }
-
-    return `${url.slice(0, offset)}${sanitizedValue.slice(PLACEHOLDER_SCHEME.length)}`;
-};
-
-/**
  * Removes the userinfo component from a URL, including a URL without a scheme.
  *
- * The dependency's scheme-less mode handles ordinary values. The custom
- * fallback also covers a known download source whose password starts with
- * whitespace. It parses each candidate with a placeholder scheme, then removes
- * the placeholder.
- *
- * A value can start with a path prefix, for example
- * `sub/user:pass@example.org/filter.txt`, or contain a malformed password, for
- * example `admin:2024#Se/cret@example.org/filter.txt`. The fallback tries every
- * position after a path separator, so the prefix stays as it is and the
- * dependency helper finds the userinfo.
+ * The dependency's scheme-less mode handles ordinary values, a path prefix,
+ * and a malformed password, for example
+ * `admin:2024#Se/cret@example.org/filter.txt`. A known download source can
+ * also have a password that starts with whitespace, which the text pass
+ * intentionally leaves unchanged; the dependency's known-URL pass redacts
+ * that form.
  *
  * @param url URL that may contain a username and a password.
  *
@@ -199,25 +108,14 @@ export const sanitizeUrl = (url: string): string => {
     }
 
     if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // The scheme-less fallback handles a value such as
-        // `user:pass@example.org`, which has no slash after the colon. A value
-        // with one keeps the result the dependency helper produced. Without
-        // this guard the fallback rewrites a real URL whose path or query
-        // happens to contain `name:value@`.
+        // A value with a scheme can contain `name:value@` in a path or a
+        // query, and the known-URL pass would rewrite it. The sanitized value
+        // is logged and put into the error, so it must name the URL that was
+        // requested.
         return sanitizedUrl;
     }
 
-    const offsets = getUserinfoStartOffsets(url);
-
-    for (let index = 0; index < offsets.length; index += 1) {
-        const sanitizedValue = sanitizeUserinfoAt(url, offsets[index]);
-
-        if (sanitizedValue !== undefined) {
-            return sanitizedValue;
-        }
-    }
-
-    return sanitizedUrl;
+    return redactErrorCredentials(url, url) as string;
 };
 
 /**
@@ -250,6 +148,52 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
+ * Copies an error into a mutable object with the same prototype.
+ *
+ * The dependency redacts a frozen error that contains credentials by
+ * returning a mutable copy, but it leaves a frozen error unchanged when its
+ * text has no known credentials. The compiler text pass is broader, so it can
+ * still need to change such an error and must not write to a frozen object.
+ * Own properties keep their enumerability, and the copy stays an instance of
+ * the same error class.
+ *
+ * @param error Error that cannot be changed in place.
+ *
+ * @returns Mutable copy of the error.
+ */
+const copyError = (error: Error): Error => {
+    const copy = Object.create(Object.getPrototypeOf(error)) as Error;
+
+    const define = (property: string, value: unknown): void => {
+        Object.defineProperty(copy, property, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: Object.prototype.propertyIsEnumerable.call(error, property),
+        });
+    };
+
+    define('message', error.message);
+    if (error.stack !== undefined) {
+        define('stack', error.stack);
+    }
+
+    Object.keys(error).forEach((property) => {
+        define(property, (error as unknown as Record<string, unknown>)[property]);
+    });
+
+    if (Object.prototype.hasOwnProperty.call(error, 'cause')) {
+        define('cause', error.cause);
+    }
+
+    if (error instanceof AggregateError) {
+        define('errors', error.errors);
+    }
+
+    return copy;
+};
+
+/**
  * Removes credentials from an error message, stack, own enumerable
  * properties, and cause.
  *
@@ -275,21 +219,54 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
     seen.add(value);
 
     if (value instanceof Error) {
-        value.message = sanitizeText(value.message);
-        if (value.stack) {
-            value.stack = sanitizeText(value.stack);
-        }
-
+        const message = sanitizeText(value.message);
+        const stack = value.stack ? sanitizeText(value.stack) : value.stack;
         const properties = value as unknown as Record<string, unknown>;
+
+        const sanitizedProperties = new Map<string, unknown>();
         Object.keys(value).forEach((property) => {
-            properties[property] = sanitizeErrorValue(properties[property], seen);
+            sanitizedProperties.set(property, sanitizeErrorValue(properties[property], seen));
         });
 
-        if (value.cause !== undefined) {
-            value.cause = sanitizeErrorValue(value.cause, seen);
+        const cause = value.cause === undefined
+            ? undefined
+            : sanitizeErrorValue(value.cause, seen);
+
+        const isChanged = message !== value.message
+            || stack !== value.stack
+            || cause !== value.cause
+            || [...sanitizedProperties].some(
+                ([property, sanitizedValue]) => sanitizedValue !== properties[property],
+            );
+
+        // A frozen error without a change is returned as is, because a write
+        // would throw in an ES module.
+        if (!isChanged) {
+            return value;
         }
 
-        return value;
+        const target = Object.isFrozen(value) ? copyError(value) : value;
+        const targetProperties = target as unknown as Record<string, unknown>;
+
+        if (target.message !== message) {
+            target.message = message;
+        }
+
+        if (target.stack !== stack) {
+            target.stack = stack;
+        }
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            if (targetProperties[property] !== sanitizedValue) {
+                targetProperties[property] = sanitizedValue;
+            }
+        });
+
+        if (target.cause !== cause) {
+            target.cause = cause;
+        }
+
+        return target;
     }
 
     if (Array.isArray(value)) {

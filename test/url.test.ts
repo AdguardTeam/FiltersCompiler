@@ -346,6 +346,29 @@ describe('sanitizeError', () => {
         expect(sanitized.message).toBe('frozen https://example.org/f.txt');
     });
 
+    it('returns a frozen error without credentials unchanged', () => {
+        // The dependency leaves such an error as it is, so the compiler pass
+        // must not write to the frozen object and throw.
+        const error = Object.freeze(new Error('frozen without credentials'));
+
+        const sanitized = sanitizeError(error) as Error;
+
+        expect(sanitized.message).toBe('frozen without credentials');
+        expect(Object.isFrozen(error)).toBe(true);
+    });
+
+    it('returns a mutable copy of a frozen error that only the text pass redacts', () => {
+        // A scheme-less value is not a URL for the dependency's default pass,
+        // so the frozen error stays frozen until the compiler text pass.
+        const error = Object.freeze(new Error('frozen user:pass@example.org/f.txt'));
+
+        const sanitized = sanitizeError(error) as Error;
+
+        expect(sanitized).not.toBe(error);
+        expect(sanitized.message).toBe('frozen example.org/f.txt');
+        expect(Object.isFrozen(sanitized)).toBe(false);
+    });
+
     it('uses a known URL to redact a password with leading whitespace', () => {
         const knownUrl = 'user: pa ss@example.org/f.txt';
         const error = new Error(`Failed to download ${knownUrl}`);
