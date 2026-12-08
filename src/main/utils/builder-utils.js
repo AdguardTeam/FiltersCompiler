@@ -1,6 +1,12 @@
 import { parse } from 'tldts';
 
-import { RuleMasks, filterWithHints } from '../rule/rule-masks';
+import {
+    RuleMasks,
+    filterWithHints,
+    hasHint,
+    isHint,
+    NOT_OPTIMIZED_HINT,
+} from '../rule/rule-masks';
 
 const DOT = '.';
 
@@ -73,17 +79,65 @@ const findWidestDomains = (domains) => {
 };
 
 /**
+ * Checks whether a domain is a subdomain of one of the given wider domains.
+ *
+ * @param {string} domain Domain to check.
+ * @param {Set<string>} widerDomains Set of wider domains.
+ *
+ * @returns {boolean} `true` if `domain` is a subdomain of a wider domain.
+ */
+const isCoveredByWiderDomain = (domain, widerDomains) => {
+    let isCovered = false;
+
+    widerDomains.forEach((widerDomain) => {
+        if (domain.endsWith(`${DOT}${widerDomain}`)) {
+            isCovered = true;
+        }
+    });
+
+    return isCovered;
+};
+
+/**
  * Removes redundant rules from lines
  * @param {string[]} lines - An array of text lines.
  * @returns {string[]} - An array of of text lines with redundant rules removed.
  */
 export const optimizeDomainBlockingRules = async (lines) => {
     const linesToSkipOptimization = new Set();
+    const hintedRuleIndexes = new Set();
+    const keptRuleIndexes = new Set();
     const rawDomainsToOptimize = new Set();
 
-    lines.forEach((line) => {
+    let pendingHint = null;
+
+    lines.forEach((line, index) => {
+        if (isHint(line)) {
+            pendingHint = line;
+            return;
+        }
+
+        const hint = pendingHint;
+        pendingHint = null;
+
         if (!shouldOptimize(line)) {
             linesToSkipOptimization.add(line);
+            return;
+        }
+
+        // `NOT_OPTIMIZED` asks to keep the rule. Other hints mark where the
+        // rule exists or how to process it, so such a rule may still be
+        // dropped when an unhinted wider rule covers it.
+        if (hint && hasHint(hint, NOT_OPTIMIZED_HINT)) {
+            keptRuleIndexes.add(index);
+            return;
+        }
+
+        // A hinted rule may not exist on every platform, so it must not make
+        // other rules redundant. It is still kept unless an unhinted wider
+        // rule covers it.
+        if (hint) {
+            hintedRuleIndexes.add(index);
             return;
         }
 
@@ -110,33 +164,40 @@ export const optimizeDomainBlockingRules = async (lines) => {
         }
     });
 
-    const widerDomains = new Set();
-
     /**
-     * Runs optimization for a group of related domains -
-     * finds the widest domains in the group and adds them to the result list of wider domains.
+     * Map of the widest domains for each top level domain group.
      *
-     * @param {Set<string>} rawDomains Set of related raw domains to optimize.
+     * A hinted rule must be compared only with the wider domains of its own
+     * group, as `findWidestDomains()` does.
+     *
+     * @type {Map<string, Set<string>>}
      */
-    const optimizeDomains = (rawDomains) => {
-        const widestDomains = findWidestDomains(rawDomains);
-        widestDomains.forEach((domain) => {
-            widerDomains.add(domain);
-        });
-    };
+    const widerDomainsByTopLevelDomain = new Map();
 
-    topDomainsMap.forEach((rawDomains) => {
-        optimizeDomains(rawDomains);
+    topDomainsMap.forEach((rawDomains, topLevelDomain) => {
+        widerDomainsByTopLevelDomain.set(topLevelDomain, findWidestDomains(rawDomains));
     });
 
     // return lines in the order they were given
-    return filterWithHints(lines, (line) => {
-        if (linesToSkipOptimization.has(line)) {
+    return filterWithHints(lines, (line, index) => {
+        if (linesToSkipOptimization.has(line) || keptRuleIndexes.has(index)) {
             return true;
         }
 
         const domain = removeRuleMarkers(line);
+        const topLevelDomain = getTopLevelDomain(domain);
+        const widerDomains = widerDomainsByTopLevelDomain.get(topLevelDomain);
 
-        return widerDomains.has(domain);
+        if (!widerDomains) {
+            // Only hinted rules can lack a group: every unhinted optimizable
+            // rule creates one for its own top level domain.
+            return true;
+        }
+
+        if (widerDomains.has(domain)) {
+            return true;
+        }
+
+        return hintedRuleIndexes.has(index) && !isCoveredByWiderDomain(domain, widerDomains);
     });
 };

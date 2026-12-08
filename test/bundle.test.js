@@ -14,6 +14,7 @@ import path from 'path';
 import os from 'os';
 import {
     existsSync,
+    readdirSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -21,15 +22,36 @@ import {
     writeFileSync,
 } from 'fs';
 import { createRequire } from 'module';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'url';
 
 import { LEGACY_PLATFORM_PATHS } from '../src/main/platforms-config';
 
-const __dirname = path.dirname(new URL(import.meta.url).pathname);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, '../dist');
 const requireCjs = createRequire(import.meta.url);
 
+// Use the resolved compiler instead of `node_modules/.bin/tsc` so the test
+// also works on Windows.
+const tscPath = requireCjs.resolve('typescript/lib/tsc.js');
+const typesConsumerDir = path.join(__dirname, 'resources', 'types-consumer');
+
 // Directory names of the legacy macOS platform builds.
 const legacyPlatformDirs = LEGACY_PLATFORM_PATHS;
+
+const collectFiles = (dir) => {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    return entries.flatMap((entry) => {
+        const entryPath = path.join(dir, entry.name);
+        return entry.isDirectory() ? collectFiles(entryPath) : [entryPath];
+    });
+};
+
+const resolveDeclarationImport = (fromFile, specifier) => {
+    const target = path.resolve(path.dirname(fromFile), specifier);
+    return [target, `${target}.d.ts`, target.replace(/\.js$/, '.d.ts')]
+        .find((candidate) => existsSync(candidate));
+};
 
 describe('Bundle smoke tests', () => {
     describe('Trust-level exclusion files', () => {
@@ -174,8 +196,12 @@ describe('Bundle smoke tests', () => {
 
             expect(Object.keys(api).sort()).toEqual([
                 'OptimizationStatsError',
+                'PlatformsConfigError',
                 'compile',
                 'localOptimizationStatistics',
+                'mergePlatformsConfig',
+                'platformConfigPatterns',
+                'platformsConfig',
                 'validateJSONSchema',
                 'validateLocales',
             ]);
@@ -184,6 +210,10 @@ describe('Bundle smoke tests', () => {
             expect(typeof api.validateLocales).toBe('function');
             expect(typeof api.localOptimizationStatistics).toBe('object');
             expect(typeof api.OptimizationStatsError).toBe('function');
+            expect(typeof api.PlatformsConfigError).toBe('function');
+            expect(typeof api.mergePlatformsConfig).toBe('function');
+            expect(typeof api.platformConfigPatterns).toBe('object');
+            expect(typeof api.platformsConfig).toBe('object');
         }, 15000);
     });
 
@@ -191,6 +221,30 @@ describe('Bundle smoke tests', () => {
         it('test declarations should not be bundled', () => {
             const filePath = path.join(distDir, 'types', 'test');
             expect(existsSync(filePath)).toBe(false);
+        });
+
+        it('type-checks a consumer against the published declarations', () => {
+            const tsconfigPath = path.join(typesConsumerDir, 'tsconfig.json');
+            const result = spawnSync(process.execPath, [tscPath, '-p', tsconfigPath], {
+                encoding: 'utf-8',
+            });
+
+            expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+        }, 30000);
+
+        it('resolves every relative declaration import', () => {
+            const declarations = collectFiles(distDir).filter((file) => file.endsWith('.d.ts'));
+            declarations.forEach((file) => {
+                const source = readFileSync(file, 'utf-8');
+                const specifiers = [...source.matchAll(/from\s+['"](\.[^'"]+)['"]/g)]
+                    .map((match) => match[1]);
+                specifiers.forEach((specifier) => {
+                    expect(
+                        resolveDeclarationImport(file, specifier),
+                        `${file} imports ${specifier}`,
+                    ).toBeDefined();
+                });
+            });
         });
     });
 });

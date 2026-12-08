@@ -11,6 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [4.2.0-beta.0] - 2026-12-07
+
+### Added
+
+- Added `platformsConfig`, `platformConfigPatterns`, `mergePlatformsConfig()`,
+  and `PlatformsConfigError` as public exports, so a consumer can patch or add
+  a platform configuration without a compiler release. The defaults and the
+  merge result are frozen, except `RegExp` entries of `removeRulePatterns`,
+  which stay mutable so a stateful pattern keeps working.
+- Added the public platform configuration types, such as
+  `PlatformsConfigPatch`, `PlatformEntry`, and `ReadonlyPlatformsConfig`.
+
+### Changed
+
 - HTML filtering rules (`$$`, `$@$`) are no longer kept for the Firefox
   extension. Firefox technically supports them, but they break some websites
   and older web extensions, so the exclusion removed in 4.1.0 is restored.
@@ -26,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An external `@include` URL must now use HTTP or HTTPS. A scheme-less value
   such as `user:pass@example.org/filter.txt` is rejected with an error that
   does not contain the credentials.
+- **BREAKING:** `compile()` now takes a `platformsConfigPatch` and merges it
+  over the defaults. An entry for an existing platform no longer replaces it:
+  omitted fields are inherited and `defines` merges flag by flag. Set a field
+  to `null` to remove it, or `defines: null` to clear the map. An invalid patch
+  throws `PlatformsConfigError`.
 - **BREAKING:** `engines.node` is now
   `^22.23.5 || ^24.22.1 || >=26.12.1`, so supported runtimes include the
   fix for CVE-2026-111497 (Brotli out-of-bounds write). Node.js
@@ -34,7 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- Deprecated `CustomPlatformsConfig` in favor of `PlatformsConfigPatch`.
+
 ### Removed
+
+- **BREAKING:** Removed the `PlatformConfig` type. Use `PlatformEntry` for a
+  full platform or `PlatformPatch` for a partial one.
 
 ### Fixed
 
@@ -42,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@include` that returns an empty or whitespace-only response stops the build:
   a missing remote section is more likely a broken source than an intentional
   empty list.
+- A rule that follows a `!+` hint no longer makes other domain blocking rules
+  redundant, so the `/optimizeDomainBlockingRules` option does not drop them.
+- A rule marked `!+ NOT_OPTIMIZED` is now kept by the
+  `/optimizeDomainBlockingRules` option.
 - A remote `!#include` in a filter template now resolves. If a remote include
   cannot be resolved, the build fails with an error that names the include URL
   and the reason instead of silently dropping the directive.
@@ -1288,7 +1324,8 @@ sourcePath, 'retrieval', { cause })` (or `'validation'`).
 [@adguard/scriptlets]: https://github.com/AdguardTeam/Scriptlets/blob/master/CHANGELOG.md
 [@adguard/tsurlfilter]: https://github.com/AdguardTeam/tsurlfilter/blob/master/packages/tsurlfilter/CHANGELOG.md
 [@adguard/logger]: https://github.com/AdguardTeam/tsurlfilter/blob/master/packages/logger/CHANGELOG.md
-[Unreleased]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.2.0-beta.0...HEAD
+[4.2.0-beta.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.1.0...v4.2.0-beta.0
 [4.1.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.1.0-beta.0...v4.1.0
 [4.1.0-beta.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.0.0...v4.1.0-beta.0
 [4.0.0]: https://github.com/AdguardTeam/FiltersCompiler/compare/v4.0.0-beta.0...v4.0.0
