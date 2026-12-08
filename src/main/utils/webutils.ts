@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 
-import { stripUrlCredentials } from '@adguard/filters-downloader';
+import { redactErrorCredentials, stripUrlCredentials } from '@adguard/filters-downloader';
 
 import { logger } from './log';
 
@@ -85,11 +85,10 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 /**
  * Placeholder scheme for the dependency helper.
  *
- * The helper finds the userinfo only in a URL that has a scheme or starts with
- * `//`. An external `@include` accepts a scheme-less URL, for example
- * `user:pass@example.org/filter.txt`, because the `@include` directive treats
- * any value with a colon as an external URL. The helper parses that form with
- * this placeholder scheme, then the placeholder is removed from the result.
+ * The custom fallback handles a known download source whose password starts
+ * with whitespace. General scheme-less text redaction intentionally leaves
+ * that form unchanged. The fallback parses each candidate with this
+ * placeholder scheme, then removes the placeholder from the result.
  */
 const PLACEHOLDER_SCHEME = 'http://';
 
@@ -173,16 +172,14 @@ const sanitizeUserinfoAt = (url: string, offset: number): string | undefined => 
 /**
  * Removes the userinfo component from a URL, including a URL without a scheme.
  *
- * The dependency helper finds the userinfo only in a URL that has a scheme or
- * starts with `//`. An external `@include` accepts a scheme-less URL, for
- * example `user:pass@example.org/filter.txt`, because the `@include` directive
- * treats any value with a colon as an external URL. The fallback parses each
- * candidate with a placeholder scheme, then removes the placeholder.
+ * The dependency's scheme-less mode handles ordinary values. The custom
+ * fallback also covers a known download source whose password starts with
+ * whitespace. It parses each candidate with a placeholder scheme, then removes
+ * the placeholder.
  *
- * A value that such a directive treats as external can also start with a path
- * prefix, for example `sub/user:pass@example.org/filter.txt`, or contain a
- * malformed password, for example
- * `admin:2024#Se/cret@example.org/filter.txt`. The fallback tries every
+ * A value can start with a path prefix, for example
+ * `sub/user:pass@example.org/filter.txt`, or contain a malformed password, for
+ * example `admin:2024#Se/cret@example.org/filter.txt`. The fallback tries every
  * position after a path separator, so the prefix stays as it is and the
  * dependency helper finds the userinfo.
  *
@@ -195,7 +192,7 @@ export const sanitizeUrl = (url: string): string => {
         return url;
     }
 
-    const sanitizedUrl = stripUrlCredentials(url);
+    const sanitizedUrl = stripUrlCredentials(url, true);
 
     if (sanitizedUrl !== url) {
         return sanitizedUrl;
@@ -224,86 +221,16 @@ export const sanitizeUrl = (url: string): string => {
 };
 
 /**
- * Removes credentials from a whitespace-separated token of a text.
+ * Removes credentials from URLs and scheme-less download sources in text.
  *
- * A directive can quote a URL, and the quotes belong to the directive rather
- * than to the URL, so they stay when the userinfo is removed.
- *
- * @param token Token of a text.
- *
- * @returns Token without credentials.
- */
-const sanitizeToken = (token: string): string => {
-    const openingQuote = /^["']/.exec(token)?.[0] ?? '';
-    const closingQuote = openingQuote !== '' && token.length > 1 && token.endsWith(openingQuote)
-        ? openingQuote
-        : '';
-    const url = token.slice(openingQuote.length, token.length - closingQuote.length);
-
-    return `${openingQuote}${sanitizeUrl(url)}${closingQuote}`;
-};
-
-/**
- * Matches a scheme-less userinfo component whose password contains
- * whitespace, for example `user:pa ss@example.org/filter.txt`.
- *
- * The dependency helper handles whitespace in a password only for a URL with
- * a scheme. A scheme-less value is split on whitespace before the sanitizer
- * sees the whole component, so the token with the colon has no at sign and the
- * token with the at sign has no colon. This pass runs on the text before the
- * split.
- *
- * The match is conservative: the colon must be followed by a non-space
- * character, and the text after the at sign must look like a host, so a colon
- * in prose, for example `Error: something happened at user@example.org`, is
- * not treated as userinfo. A dotted host, `localhost`, a single-label host
- * with a path, query, or fragment, and a port or IPv6 literal are accepted, as
- * in the dependency helper.
- *
- * A path prefix, for example `sub/`, `./`, or `/`, is captured and kept, so
- * the redaction matches the token-wise scheme-less fallback. A value that
- * starts with a scheme and two slashes does not match: the prefix group can
- * consume only the first slash, and the username cannot start with the
- * second one. This keeps a real URL's `name:value@` path or query intact.
- */
-const SCHEME_LESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\@:]+):(?=\S)[^\s/\\]*?\s[^\s/\\]*@`
-    + String.raw`(?=[^\s/\\?#:]*[.:]|localhost(?:[/\\?#]|$)|[^\s/\\?#:.]+(?:[/\\?#]|$))`,
-    'gi',
-);
-
-/**
- * Removes a scheme-less userinfo component whose password contains whitespace.
- *
- * @param text Text that may contain a scheme-less URL with credentials.
- *
- * @returns Text without the scheme-less userinfo components.
- */
-const sanitizeSchemeLessUserinfo = (text: string): string => text.replace(
-    SCHEME_LESS_USERINFO_WITH_SPACE_REGEXP,
-    '$1',
-);
-
-/**
- * Removes credentials from every whitespace-separated token of a text.
- *
- * A message can contain a command line, a directive line, or a dependency
- * error, and the dependency helper finds the userinfo only in a URL that has a
- * scheme or starts with `//`. The helper therefore runs on the whole text
- * first, which keeps a password that contains a space, and then on each token,
- * which covers a scheme-less form that follows a path prefix. A scheme-less
- * password with a space is removed before the split, because the split would
- * separate the colon from the at sign. The whitespace, including line breaks,
- * is kept.
+ * The dependency's scheme-less mode covers path prefixes and passwords with
+ * whitespace.
  *
  * @param text Text that may contain URLs with credentials.
  *
  * @returns Text without credentials.
  */
-export const sanitizeText = (text: string): string => sanitizeSchemeLessUserinfo(stripUrlCredentials(text))
-    .split(/(\s+)/)
-    .map((part) => (part.trim() === '' ? part : sanitizeToken(part)))
-    .join('');
+export const sanitizeText = (text: string): string => stripUrlCredentials(text, true);
 
 /**
  * Checks that a value is a plain object.
@@ -387,17 +314,36 @@ const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
 /**
  * Removes URL credentials from an error message, stack, and properties.
  *
- * A dependency error can contain a scheme-less form that the helper does not
- * recognize. Strings inside the properties are sanitized too, but a non-`Error`
- * value is returned unchanged: `execFileSync` throws only `Error` instances.
+ * The dependency handles nested errors, frozen properties, and a known download
+ * URL. The compiler's text pass then covers unknown scheme-less values too. A
+ * non-`Error` value stays unchanged: `execFileSync` throws only `Error`
+ * instances.
  *
  * @param error Error to sanitize.
+ * @param knownUrl Download URL whose credentials can contain any character.
  *
  * @returns Sanitized error or the original value when it is not an `Error`.
  */
-export const sanitizeError = (error: unknown): unknown => (error instanceof Error
-    ? sanitizeErrorValue(error, new WeakSet())
+export const sanitizeError = (error: unknown, knownUrl?: string): unknown => (error instanceof Error
+    ? sanitizeErrorValue(redactErrorCredentials(error, knownUrl), new WeakSet())
     : error);
+
+/**
+ * Sanitizes an error from a download.
+ *
+ * A scheme-less source needs the known-URL pass for passwords with leading
+ * whitespace. A URL with a scheme can contain `name:value@` as path or query
+ * data, so the known-URL path scan must not change it.
+ *
+ * @param url Download URL.
+ * @param error Error thrown by the download.
+ *
+ * @returns Sanitized error.
+ */
+const sanitizeDownloadError = (url: string, error: unknown): unknown => sanitizeError(
+    error,
+    SCHEME_WITH_SLASHES_REGEXP.test(url) ? undefined : url,
+);
 
 /**
  * Number of times to retry downloading after the first failed attempt for `downloadFile` function.
@@ -417,7 +363,7 @@ export const RETRY_NUM = 5;
  * @returns Error that names the sanitized URL and keeps the curl error.
  */
 const createDownloadError = (url: string, error: unknown): Error => {
-    const cause = sanitizeError(error);
+    const cause = sanitizeDownloadError(url, error);
     const reason = cause instanceof Error ? cause.message : String(cause);
 
     return new Error(`Cannot download ${sanitizeUrl(url)}: ${reason}`, { cause });
@@ -444,7 +390,7 @@ export const downloadFile = async (url: string) => {
     try {
         return await tryDownloadFile(url);
     } catch (e) {
-        logger.warn(sanitizeError(e));
+        logger.warn(sanitizeDownloadError(url, e));
         logger.warn(`Retry downloading: ${sanitizeUrl(url)}`);
         try {
             return await tryDownloadFile(url, RETRY_NUM);

@@ -323,6 +323,10 @@ Public API layer.
 - **Import extensions**: Omitted for local imports in `.js` files (`.js`, `.ts`
   extensions must not be specified; `import-x/extensions` reports either one).
   `.ts` files are exempt: the rule is off there.
+- **Downloader helpers**: Use public `@adguard/filters-downloader` helpers for
+  URL credential redaction and include-path containment instead of duplicating
+  their logic. Keep compiler-specific handling for deferred includes and
+  unknown scheme-less error text.
 - **Useless escape characters**: Not flagged.
 - **Param reassignment**: Permitted.
 - **Prefer destructuring**: Encouraged for objects in variable declarations,

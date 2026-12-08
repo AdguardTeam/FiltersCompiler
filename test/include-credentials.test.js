@@ -328,8 +328,6 @@ describe('credentials in @include URLs', () => {
     });
 
     it('does not expose a scheme-less redirect url in the error', async () => {
-        // `stripUrlCredentials()` keeps the userinfo of a value without a
-        // scheme, so the redirect line is sanitized token by token.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `! Redirect: ${USERNAME}:${PASSWORD}@example.org/next.txt` },
@@ -354,9 +352,7 @@ describe('credentials in @include URLs', () => {
     });
 
     it('does not expose a scheme-less redirect url whose password contains a space', async () => {
-        // The dependency helper keeps a password with a space only in a URL
-        // with a scheme, and a token-wise pass cannot see a scheme-less form:
-        // the colon and the at sign are in different tokens.
+        // The dependency's scheme-less text mode covers passwords with whitespace.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `! Redirect: ${USERNAME}:${PASSWORD} extra@example.org/next.txt` },
@@ -576,9 +572,8 @@ describe('credentials in @include URLs', () => {
     });
 
     it('redacts a scheme-less preprocessor include target the downloader did not sanitize', async () => {
-        // `stripUrlCredentials()` needs a scheme, so the guard passes the
-        // scheme-less form through. The message is sanitized token by token
-        // instead.
+        // The general error guard has no known URL, so it must still cover
+        // unknown scheme-less text.
         vi.spyOn(FiltersDownloader, 'resolveIncludes').mockRejectedValueOnce(
             new Error(
                 `Failed to resolve the include directive '!#include ${USERNAME}:${PASSWORD}@example.org/missing.txt'`,
@@ -625,8 +620,68 @@ describe('credentials in @include URLs', () => {
         expect(result.lines).toContain('||inside.example^');
         expect(result.lines.join('\n')).not.toContain('outside.example');
         expect(log).toContain(
-            `Ignoring !#include outside the directory of the containing file: '!#include ${target}'`,
+            `Ignoring !#include target rejected for the containing file: '!#include ${target}'`,
         );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('warns for an indented preprocessor include that leaves the directory', async () => {
+        const {
+            result, error, log, consoleOutput,
+        } = await runCompile(
+            '  !#include ../common.txt\n||inside.example^',
+            { '../common.txt': '||outside.example^' },
+        );
+
+        expect(error).toBeUndefined();
+        expect(result.lines).toContain('||inside.example^');
+        expect(result.lines.join('\n')).not.toContain('outside.example');
+        expect(log).toContain(
+            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
+        );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it.each([
+        'file:///etc/passwd',
+        '.',
+    ])('warns when the downloader drops the local include target %s', async (target) => {
+        const {
+            result, error, log, consoleOutput,
+        } = await runCompile(`!#include ${target}\n||inside.example^`);
+
+        expect(error).toBeUndefined();
+        expect(result.lines).toContain('||inside.example^');
+        expect(log).toContain(
+            `Ignoring !#include target rejected for the containing file: '!#include ${target}'`,
+        );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not warn for a UNC path that the downloader treats as a local file', async () => {
+        const target = String.raw`\\server\share\x.txt`;
+        const { error, log, consoleOutput } = await runCompile(
+            `!#include ${target}\n||inside.example^`,
+        );
+
+        expect(error).toBeUndefined();
+        expect(log).toContain('ENOENT');
+        expect(log).not.toContain('Ignoring !#include target rejected');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it.each([
+        'https://example.org/common.txt',
+        '//example.org/common.txt',
+    ])('does not warn for an absolute remote include %s', async (target) => {
+        vi.spyOn(FiltersDownloader, 'resolveIncludes').mockResolvedValueOnce([]);
+
+        const { error, log, consoleOutput } = await runCompile(
+            `!#include ${target}\n||inside.example^`,
+        );
+
+        expect(error).toBeUndefined();
+        expect(log).not.toContain('Ignoring !#include target rejected');
         expectNoCredentials(log, error, consoleOutput);
     });
 
@@ -641,7 +696,7 @@ describe('credentials in @include URLs', () => {
         expect(error).toBeUndefined();
         expect(result.lines).toContain('||inside.example^');
         expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../example.org/x.txt'",
+            "Ignoring !#include target rejected for the containing file: '!#include ../example.org/x.txt'",
         );
         expectNoCredentials(log, error, consoleOutput);
     });
@@ -658,7 +713,7 @@ describe('credentials in @include URLs', () => {
         expect(result.lines).toContain('||inside.example^');
         expect(result.lines.join('\n')).not.toContain('outside.example');
         expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../common.txt'",
+            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
         );
         expectNoCredentials(log, error, consoleOutput);
     });
@@ -678,7 +733,7 @@ describe('credentials in @include URLs', () => {
         expect(result.lines).toContain('||inside.example^');
         expect(result.lines.join('\n')).not.toContain('outside.example');
         expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../common.txt'",
+            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
         );
         expectNoCredentials(log, error, consoleOutput);
     });

@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Credential redaction now covers scheme-less passwords with multiple
+  whitespace runs and leading whitespace in known download URLs.
+- Error sanitization now covers `AggregateError` entries and frozen error
+  objects.
+- The compiler now warns about indented, absolute `file:`, and directory-only
+  `!#include` targets that the downloader drops.
+
 ### Security
 
 ## [4.2.0-beta.0] - 2026-12-07

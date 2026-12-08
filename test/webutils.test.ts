@@ -176,6 +176,32 @@ describe('downloadFile transport', () => {
         expect(execFileSync).toHaveBeenCalledTimes(2);
     });
 
+    it('redacts leading-whitespace credentials from a known scheme-less URL', async () => {
+        const rawUrl = 'user: pa ss@example.org/f.txt';
+        execFileSync.mockImplementation(() => {
+            throw new Error(`Command failed: ${rawUrl}`);
+        });
+
+        const error = await downloadFile(rawUrl).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(
+            'Cannot download example.org/f.txt: Command failed: example.org/f.txt',
+        );
+    });
+
+    it('keeps a colon and at sign in an absolute URL path', async () => {
+        const rawUrl = 'https://example.org/2024:12@v/f.txt';
+        execFileSync.mockImplementation(() => {
+            throw new Error(`Command failed: ${rawUrl}`);
+        });
+
+        const error = await downloadFile(rawUrl).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(`Cannot download ${rawUrl}: Command failed: ${rawUrl}`);
+    });
+
     it('keeps the TLS=insecure handling and the retry argument', async () => {
         const originalTls = process.env.TLS;
         const calls: string[][] = [];

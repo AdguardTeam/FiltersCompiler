@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import md5 from 'md5';
 
-import { FiltersDownloader, stripUrlCredentials } from '@adguard/filters-downloader';
+import { FiltersDownloader, resolveIncludePath, stripUrlCredentials } from '@adguard/filters-downloader';
 import { convertRulesToAdgSyntax } from './converter';
 import { validateAndFilterRules, checkAffinityDirectives } from './validator';
 import { init, generate } from './platforms/generator';
@@ -55,11 +55,6 @@ const NOT_OPTIMIZED_HINT_LINE = `${HINT_MASK}${NOT_OPTIMIZED_HINT}`;
  * Matches a preprocessor include directive line.
  */
 const PREPROCESSOR_INCLUDE_REGEXP = /^!#include\s+(.+)$/;
-
-/**
- * Matches an absolute URL. Such a target has no directory that it can leave.
- */
-const ABSOLUTE_URL_REGEXP = /^([a-z][a-z0-9+.-]*:[/\\]{2,})|^[/\\]{2,}/i;
 
 /**
  * Filter header tag for diff path which is needed for patch updates.
@@ -320,9 +315,8 @@ const isHttpUrl = function (url) {
 /**
  * Removes credentials from every URL in an include directive line.
  *
- * An invalid directive can contain a scheme-less URL, which the generic helper
- * does not recognize, so each whitespace-separated part is sanitized as a URL.
- * The line is normalized to a single line with single spaces.
+ * The text sanitizer covers URLs with a scheme and scheme-less download
+ * sources. The line is normalized to a single line with single spaces.
  *
  * @param {string} line Include directive line.
  * @returns {string} Directive line without credentials.
@@ -332,79 +326,30 @@ const sanitizeDirectiveLine = function (line) {
 };
 
 /**
- * Normalizes the separators and the dot segments of a local `!#include` path
- * the same way the downloader does before it checks the directory.
+ * Logs a warning for each local `!#include` target that the downloader drops.
  *
- * The downloader converts `\` to `/` and treats `%2e`, `.%2e`, `%2e.`, and
- * `%2e%2e` as dot segments before `isInsideLocalDirectory()` runs. A plain
- * `path.resolve()` does neither on POSIX, so without this normalization the
- * warning misses a target that the downloader drops, for example
- * `..\common.txt` or `%2e%2e/common.txt`.
- *
- * @param {string} includePath Path from the `!#include` directive.
- * @returns {string} Path with forward slashes and plain dot segments.
- */
-const normalizeIncludePath = function (includePath) {
-    return includePath
-        .replace(/\\/g, '/')
-        .split('/')
-        .map((segment) => {
-            const lowerCaseSegment = segment.toLowerCase();
-
-            if (lowerCaseSegment === '%2e') {
-                return '.';
-            }
-
-            if (lowerCaseSegment === '.%2e'
-                || lowerCaseSegment === '%2e.'
-                || lowerCaseSegment === '%2e%2e') {
-                return '..';
-            }
-
-            return segment;
-        })
-        .join('/');
-};
-
-/**
- * Logs a warning for each local `!#include` target that leaves the directory
- * of the containing file.
- *
- * The dependency ignores such an include, as uBO does, so the compiled filter
- * loses the included rules without a message. The warning tells the filter
- * maintainer why the rules are missing. An absolute URL has no directory that
- * it can leave, so it is not checked.
- *
- * The target is normalized the way the downloader normalizes it, so Windows
- * separators and percent-encoded dot segments are checked too.
+ * The dependency ignores a target that does not resolve to a file inside the
+ * directory of the containing file. Using its path helper keeps the warning in
+ * sync with that behavior, including Windows separators, percent-encoded dot
+ * segments, and absolute `file:` targets.
  *
  * @param {string} directory Directory of the file that contains the directive.
  * @param {string[]} lines Lines that may contain `!#include` directives.
  */
 const warnAboutDroppedPreprocessorIncludes = function (directory, lines) {
-    const base = path.resolve(directory);
-
     // eslint-disable-next-line no-restricted-syntax
     for (const line of lines) {
-        const match = PREPROCESSOR_INCLUDE_REGEXP.exec(line);
+        const trimmedLine = line.trim();
+        const match = PREPROCESSOR_INCLUDE_REGEXP.exec(trimmedLine);
         if (!match) {
             continue;
         }
 
         const includePath = match[1].trim();
-        if (ABSOLUTE_URL_REGEXP.test(includePath)) {
-            continue;
-        }
-
-        // A leading separator means a path inside the directory, as in uBO.
-        const normalizedIncludePath = normalizeIncludePath(includePath).replace(/^\/+/, '');
-        const target = path.resolve(base, normalizedIncludePath);
-        const relative = path.relative(base, target);
-
-        if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-            const sanitizedLine = sanitizeDirectiveLine(line.trim());
+        if (resolveIncludePath(includePath, directory) === null) {
+            const sanitizedLine = sanitizeDirectiveLine(trimmedLine);
             logger.warn(
-                `Ignoring !#include outside the directory of the containing file: '${sanitizedLine}'`,
+                `Ignoring !#include target rejected for the containing file: '${sanitizedLine}'`,
             );
         }
     }
@@ -420,9 +365,7 @@ const checkRedirects = function (lines, url) {
     // eslint-disable-next-line no-restricted-syntax
     for (const line of lines) {
         if (/^!\s?[Rr]edirect:/.test(line)) {
-            // The redirect target can be a scheme-less URL, which the generic
-            // helper does not recognize, so the URL and the directive line are
-            // sanitized separately.
+            // Sanitize the download source and the display text separately.
             throw new Error(
                 `Error: include ${sanitizeUrl(url)} contains redirect directive: ${sanitizeDirectiveLine(line)}`,
             );
@@ -508,9 +451,8 @@ export const include = async (filterDir, directiveLine, excluded) => {
                 remoteOrigin: externalInclude,
             });
         } catch (e) {
-            // A local file can contain a `!#include` whose target is a
-            // scheme-less URL, and the dependency leaves that form in the
-            // message, so the error reaches the caller sanitized here.
+            // Keep unknown scheme-less credentials out of upstream and local
+            // errors before they reach the caller.
             throw sanitizeError(e);
         }
 

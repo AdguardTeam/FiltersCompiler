@@ -170,14 +170,16 @@ describe('sanitizeUrl', () => {
     });
 
     it('removes a scheme-less digit-first password', () => {
-        // The dependency helper needs a scheme, so the scheme-less form is
-        // parsed with a placeholder scheme.
         expect(sanitizeUrl('admin:2024#Secret1@example.org/filter.txt'))
             .toBe('example.org/filter.txt');
     });
 
     it('removes a scheme-less digit-first password without a username', () => {
         expect(sanitizeUrl(':2024#Se/cret@example.org')).toBe('example.org');
+    });
+
+    it('removes a scheme-less password with leading whitespace from a known URL', () => {
+        expect(sanitizeUrl('user: pa ss@example.org/f.txt')).toBe('example.org/f.txt');
     });
 
     it.each([
@@ -235,9 +237,12 @@ describe('sanitizeText', () => {
     });
 
     it('removes a scheme-less password that contains a space', () => {
-        // The token-wise pass cannot see this form: the colon and the at sign
-        // are in different whitespace-separated tokens.
         expect(sanitizeText('! Redirect: adg-user:pa ss@example.org/next.txt'))
+            .toBe('! Redirect: example.org/next.txt');
+    });
+
+    it('removes a scheme-less password with multiple whitespace runs', () => {
+        expect(sanitizeText('! Redirect: adg-user:pa ss word@example.org/next.txt'))
             .toBe('! Redirect: example.org/next.txt');
     });
 
@@ -262,8 +267,6 @@ describe('sanitizeText', () => {
     });
 
     it('removes a digit-first password from a local path error', () => {
-        // The dependency helper needs a scheme, so the scheme-less form is
-        // redacted token by token.
         expect(sanitizeText(
             "ENOENT: no such file or directory, open '/filters/admin:2024#Se/cret@example.org/x.txt'",
         )).toBe("ENOENT: no such file or directory, open '/filters/example.org/x.txt'");
@@ -322,5 +325,33 @@ describe('sanitizeError', () => {
 
         expect((error.cause as Error).message)
             .toBe('cause https://example.org/f.txt');
+    });
+
+    it('removes credentials from errors in an AggregateError', () => {
+        const error = new AggregateError([
+            new Error('inner https://user:pass@example.org/f.txt'),
+        ], 'aggregate');
+
+        sanitizeError(error);
+
+        expect(error.errors[0].message).toBe('inner https://example.org/f.txt');
+    });
+
+    it('sanitizes a frozen error without throwing', () => {
+        const error = Object.freeze(new Error('frozen https://user:pass@example.org/f.txt'));
+
+        const sanitized = sanitizeError(error) as Error;
+
+        expect(sanitized).not.toBe(error);
+        expect(sanitized.message).toBe('frozen https://example.org/f.txt');
+    });
+
+    it('uses a known URL to redact a password with leading whitespace', () => {
+        const knownUrl = 'user: pa ss@example.org/f.txt';
+        const error = new Error(`Failed to download ${knownUrl}`);
+
+        sanitizeError(error, knownUrl);
+
+        expect(error.message).toBe('Failed to download example.org/f.txt');
     });
 });
