@@ -165,6 +165,8 @@ describe('sanitizeUrl', () => {
     });
 
     it('keeps a url with a scheme and a colon in the query', () => {
+        // The known-URL pass scans only the path, so the query stays unchanged
+        // even without the scheme guard.
         expect(sanitizeUrl('https://example.org/filter.txt?email=user:pass@example.com'))
             .toBe('https://example.org/filter.txt?email=user:pass@example.com');
     });

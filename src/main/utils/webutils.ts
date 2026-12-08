@@ -76,9 +76,9 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
  *
  * The known-URL pass in {@link sanitizeUrl} handles a value such as
  * `user:pass@example.org`, which has a colon but no slash after it. A real URL
- * can contain a `name:value@` segment in a path or a query, so the pass must
- * not run on it: the sanitized value is logged and put into the error, and it
- * must name the URL that was requested.
+ * can contain a `name:value@` segment in its path, so the pass must not run on
+ * it: the sanitized value is logged and put into the error, and it must name
+ * the URL that was requested.
  */
 const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 
@@ -108,9 +108,9 @@ export const sanitizeUrl = (url: string): string => {
     }
 
     if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // A value with a scheme can contain `name:value@` in a path or a
-        // query, and the known-URL pass would rewrite it. The sanitized value
-        // is logged and put into the error, so it must name the URL that was
+        // A value with a scheme can contain `name:value@` in a path, and the
+        // known-URL pass rewrites such a path segment. The sanitized value is
+        // logged and put into the error, so it must name the URL that was
         // requested.
         return sanitizedUrl;
     }
@@ -396,8 +396,8 @@ export const sanitizeError = (error: unknown, knownUrl?: string): unknown => (er
  * Sanitizes an error from a download.
  *
  * A scheme-less source needs the known-URL pass for passwords with leading
- * whitespace. A URL with a scheme can contain `name:value@` as path or query
- * data, so the known-URL path scan must not change it.
+ * whitespace. A URL with a scheme can contain `name:value@` as path data, so
+ * the known-URL path scan must not change it.
  *
  * @param url Download URL.
  * @param error Error thrown by the download.
