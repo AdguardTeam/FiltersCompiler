@@ -199,7 +199,8 @@ const copyError = (error: Error): Error => {
  * A frozen container that needs a change becomes a mutable copy, because a
  * write to a frozen object throws in an ES module. The redacted value of the
  * container goes to the map, so a reference that is reached again can reuse
- * it.
+ * it. The change checks use `Object.is`, so a `NaN` value does not count as
+ * changed on every pass.
  *
  * @param value Container to rewrite.
  * @param seen Redacted value of each processed object.
@@ -229,14 +230,14 @@ const rewriteContainer = (
         const errors = value instanceof AggregateError ? value.errors : undefined;
         const sanitizedErrors = errors?.map((nestedError) => rewriteSlot(nestedError));
 
-        const isChanged = message !== value.message
-            || stack !== value.stack
-            || cause !== value.cause
+        const isChanged = !Object.is(message, value.message)
+            || !Object.is(stack, value.stack)
+            || !Object.is(cause, value.cause)
             || (errors !== undefined
                 && sanitizedErrors !== undefined
-                && sanitizedErrors.some((nestedError, index) => nestedError !== errors[index]))
+                && sanitizedErrors.some((nestedError, index) => !Object.is(nestedError, errors[index])))
             || [...sanitizedProperties].some(
-                ([property, sanitizedValue]) => sanitizedValue !== properties[property],
+                ([property, sanitizedValue]) => !Object.is(sanitizedValue, properties[property]),
             );
 
         // A frozen error without a change is returned as is, because a write
@@ -250,21 +251,21 @@ const rewriteContainer = (
 
         seen.set(value, target);
 
-        if (target.message !== message) {
+        if (!Object.is(target.message, message)) {
             target.message = message;
         }
 
-        if (target.stack !== stack) {
+        if (!Object.is(target.stack, stack)) {
             target.stack = stack;
         }
 
         sanitizedProperties.forEach((sanitizedValue, property) => {
-            if (targetProperties[property] !== sanitizedValue) {
+            if (!Object.is(targetProperties[property], sanitizedValue)) {
                 targetProperties[property] = sanitizedValue;
             }
         });
 
-        if (target.cause !== cause) {
+        if (!Object.is(target.cause, cause)) {
             target.cause = cause;
         }
 
@@ -279,7 +280,7 @@ const rewriteContainer = (
         const elements: unknown[] = value;
         const sanitizedElements = elements.map((element) => rewriteSlot(element));
         const isChanged = sanitizedElements.some(
-            (sanitizedElement, index) => sanitizedElement !== elements[index],
+            (sanitizedElement, index) => !Object.is(sanitizedElement, elements[index]),
         );
 
         if (!isChanged) {
@@ -293,7 +294,7 @@ const rewriteContainer = (
         seen.set(value, target);
 
         sanitizedElements.forEach((sanitizedElement, index) => {
-            if (target[index] !== sanitizedElement) {
+            if (!Object.is(target[index], sanitizedElement)) {
                 target[index] = sanitizedElement;
             }
         });
@@ -308,7 +309,7 @@ const rewriteContainer = (
         });
 
         const isChanged = [...sanitizedProperties].some(
-            ([property, sanitizedValue]) => sanitizedValue !== value[property],
+            ([property, sanitizedValue]) => !Object.is(sanitizedValue, value[property]),
         );
 
         if (!isChanged) {
@@ -327,7 +328,7 @@ const rewriteContainer = (
         seen.set(value, target);
 
         sanitizedProperties.forEach((sanitizedValue, property) => {
-            if (target[property] !== sanitizedValue) {
+            if (!Object.is(target[property], sanitizedValue)) {
                 target[property] = sanitizedValue;
             }
         });
@@ -419,7 +420,9 @@ const relinkSanitizedValue = (
     return rewriteContainer(redacted, seen, (slot) => {
         const sanitizedSlot = relinkSanitizedValue(slot, seen, state, visited);
 
-        if (sanitizedSlot !== slot) {
+        // `Object.is` treats two `NaN` values as equal, so a `NaN` slot does
+        // not keep the relinking loop running.
+        if (!Object.is(sanitizedSlot, slot)) {
             state.isChanged = true;
         }
 

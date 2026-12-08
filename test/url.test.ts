@@ -570,6 +570,25 @@ describe('sanitizeError', () => {
         expect(sanitized.details).toBe(details);
     });
 
+    it('keeps NaN values without looping in the relinking pass', () => {
+        // `NaN !== NaN`, so a change check that uses `!==` reports a change on
+        // every pass and the relinking loop never ends. `Object.is` treats two
+        // `NaN` values as equal.
+        const error = new Error('x');
+        error.cause = NaN;
+        const properties = error as unknown as Record<string, unknown>;
+        properties.metric = NaN;
+        properties.output = [NaN];
+        properties.details = { metric: NaN };
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+
+        expect(sanitized.metric).toBeNaN();
+        expect((sanitized.output as number[])[0]).toBeNaN();
+        expect((sanitized.details as Record<string, unknown>).metric).toBeNaN();
+        expect(sanitized.cause).toBeNaN();
+    });
+
     it('uses a known URL to redact a password with leading whitespace', () => {
         const knownUrl = 'user: pa ss@example.org/f.txt';
         const error = new Error(`Failed to download ${knownUrl}`);
