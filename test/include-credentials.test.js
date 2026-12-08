@@ -388,14 +388,14 @@ describe('credentials in @include URLs', () => {
     it('does not expose a scheme-less preprocessor include target in the error', async () => {
         // A local file that `@include` pulls in can contain a `!#include`
         // whose target is a scheme-less credential form. The downloader
-        // resolves it as a local path and echoes it in the error.
+        // rejects the userinfo shape before it resolves the target as a path.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `!#include ${USERNAME}:${PASSWORD}@example.org/missing.txt` },
         );
 
         expect(error).toBeInstanceOf(Error);
-        expect(error.message).toContain('Failed to resolve the include directive');
+        expect(error.message).toContain('Invalid !#include target: a scheme-less target cannot contain userinfo');
         expectNoCredentials(log, error, consoleOutput);
     });
 

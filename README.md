@@ -56,7 +56,7 @@ the [FiltersRegistry README][filters-metadata].
 npm install @adguard/filters-compiler
 ```
 
-Requires Node.js 22.23.5+ (22.x), 24.22.1+ (24.x), or 26.12.1+.
+Requires Node.js 22.23.5+ (22.x), 24.22.3+ (24.x), or 26.13.1+.
 
 Also available via pnpm or yarn:
 

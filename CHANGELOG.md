@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated [@adguard/filters-downloader] to v4.0.0-beta.0. Scheme-less
+  `!#include` targets with a `userinfo@host` shape now fail with a redacted
+  error.
+- **Breaking:** `engines.node` is now
+  `^22.23.5 || ^24.22.3 || >=26.13.1`. Node.js 24.22.1–24.22.2 and
+  26.12.1–26.13.0 are no longer supported.
+
 ### Deprecated
 
 ### Removed
