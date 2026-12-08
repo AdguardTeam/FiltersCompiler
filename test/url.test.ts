@@ -408,6 +408,69 @@ describe('sanitizeError', () => {
         expect(sanitized.cause).toBe(sanitized);
     });
 
+    it('redacts a frozen array that needs a redaction', () => {
+        const error = new Error('x');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.output = Object.freeze(['user:pass@example.org/f.txt']);
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+
+        expect(sanitized.output).toEqual(['example.org/f.txt']);
+        expect(Object.isFrozen(sanitized.output)).toBe(false);
+    });
+
+    it('redacts a frozen plain object that needs a redaction', () => {
+        const error = new Error('x');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.details = Object.freeze({ command: 'user:pass@example.org/f.txt' });
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+
+        expect(sanitized.details).toEqual({ command: 'example.org/f.txt' });
+        expect(Object.isFrozen(sanitized.details)).toBe(false);
+    });
+
+    it('redacts a frozen container nested in another frozen container', () => {
+        const error = new Error('x');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.output = Object.freeze([
+            Object.freeze({ command: 'user:pass@example.org/f.txt' }),
+        ]);
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+
+        expect(sanitized.output).toEqual([{ command: 'example.org/f.txt' }]);
+    });
+
+    it('keeps a self reference in a frozen array pointing at the copy', () => {
+        const output: unknown[] = ['user:pass@example.org/f.txt'];
+        output.push(output);
+        Object.freeze(output);
+
+        const error = new Error('x');
+        (error as unknown as Record<string, unknown>).output = output;
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+        const sanitizedOutput = sanitized.output as unknown[];
+
+        expect(sanitizedOutput[0]).toBe('example.org/f.txt');
+        expect(sanitizedOutput[1]).toBe(sanitizedOutput);
+    });
+
+    it('returns a frozen array and a frozen plain object unchanged when nothing changes', () => {
+        const output = Object.freeze(['clean']);
+        const details = Object.freeze({ command: 'clean' });
+        const error = new Error('x');
+        const properties = error as unknown as Record<string, unknown>;
+        properties.output = output;
+        properties.details = details;
+
+        const sanitized = sanitizeError(error) as unknown as Record<string, unknown>;
+
+        expect(sanitized.output).toBe(output);
+        expect(sanitized.details).toBe(details);
+    });
+
     it('uses a known URL to redact a password with leading whitespace', () => {
         const knownUrl = 'user: pa ss@example.org/f.txt';
         const error = new Error(`Failed to download ${knownUrl}`);

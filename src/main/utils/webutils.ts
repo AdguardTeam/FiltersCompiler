@@ -201,7 +201,8 @@ const copyError = (error: Error): Error => {
  * `stdout`, `stderr`, and `output` properties of an `execFileSync` error must
  * not keep the userinfo component. Plain objects and arrays are redacted
  * recursively. The map keeps the redacted value of each processed object, so a
- * repeated or cyclic reference sees the same redacted value.
+ * repeated or cyclic reference sees the same redacted value. A frozen container
+ * that needs a change becomes a mutable copy, like a frozen error does.
  *
  * @param value Value to sanitize.
  * @param seen Redacted value of each processed object.
@@ -298,25 +299,77 @@ const sanitizeErrorValue = (value: unknown, seen: WeakMap<object, unknown>): unk
     }
 
     if (Array.isArray(value)) {
-        value.forEach((element, index) => {
-            const sanitizedElement = sanitizeErrorValue(element, seen);
-            if (value[index] !== sanitizedElement) {
-                value[index] = sanitizedElement;
+        const elements: unknown[] = value;
+        const sanitizedElements = elements.map((element) => sanitizeErrorValue(element, seen));
+        const isChanged = sanitizedElements.some(
+            (sanitizedElement, index) => sanitizedElement !== elements[index],
+        );
+
+        if (!isChanged) {
+            return elements;
+        }
+
+        // A write to a frozen array throws in an ES module, so a changed
+        // frozen array becomes a mutable copy.
+        const target: unknown[] = Object.isFrozen(elements) ? [...elements] : elements;
+
+        // The recursion registered the original for a reference back to this
+        // array, so point that reference at the copy.
+        const replaceSelfReference = (sanitizedElement: unknown): unknown => (
+            sanitizedElement === elements ? target : sanitizedElement
+        );
+
+        seen.set(elements, target);
+
+        sanitizedElements.forEach((sanitizedElement, index) => {
+            const replacement = replaceSelfReference(sanitizedElement);
+            if (target[index] !== replacement) {
+                target[index] = replacement;
             }
         });
 
-        return value;
+        return target;
     }
 
     if (isPlainObject(value)) {
+        const sanitizedProperties = new Map<string, unknown>();
         Object.keys(value).forEach((property) => {
-            const sanitizedValue = sanitizeErrorValue(value[property], seen);
-            if (value[property] !== sanitizedValue) {
-                value[property] = sanitizedValue;
+            sanitizedProperties.set(property, sanitizeErrorValue(value[property], seen));
+        });
+
+        const isChanged = [...sanitizedProperties].some(
+            ([property, sanitizedValue]) => sanitizedValue !== value[property],
+        );
+
+        if (!isChanged) {
+            return value;
+        }
+
+        // A write to a frozen object throws in an ES module, so a changed
+        // frozen object becomes a mutable copy that keeps its prototype.
+        const target: Record<string, unknown> = Object.isFrozen(value)
+            ? Object.assign(
+                Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>,
+                value,
+            )
+            : value;
+
+        // The recursion registered the original for a reference back to this
+        // object, so point that reference at the copy.
+        const replaceSelfReference = (sanitizedValue: unknown): unknown => (
+            sanitizedValue === value ? target : sanitizedValue
+        );
+
+        seen.set(value, target);
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            const replacement = replaceSelfReference(sanitizedValue);
+            if (target[property] !== replacement) {
+                target[property] = replacement;
             }
         });
 
-        return value;
+        return target;
     }
 
     return value;
