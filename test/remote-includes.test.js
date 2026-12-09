@@ -179,7 +179,7 @@ describe('remote !#include in an @include body', () => {
 
         await expect(include(__dirname, '@include "https://example.org"', []))
             .rejects
-            .toThrow(/Invalid url/);
+            .toThrow(/Include url is rejected with origin/);
     });
 
     it('follows a redirect of a nested !#include', async () => {
@@ -300,6 +300,10 @@ describe('remote !#include in a filter template', () => {
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('Not Found');
         });
+
+        // The large-include test can exceed Node's default five-second keep-alive
+        // timeout. Keep pooled fetch connections valid for its full timeout.
+        server.keepAliveTimeout = 30000;
 
         await new Promise((resolve) => {
             server.listen(0, '127.0.0.1', resolve);

@@ -14,6 +14,7 @@ import childProcess, { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import util from 'node:util';
 
 import { FiltersDownloader } from '@adguard/filters-downloader';
 
@@ -25,6 +26,11 @@ const USERNAME = 'adg-user';
 // Distinctive enough that a log path, a stack frame, or a dependency name
 // cannot contain it by accident, unlike a word such as `pass`.
 const PASSWORD = 'adg-s3cr3t-9f4c';
+// A password that starts with digits and then contains `#` looks like a port
+// and a fragment, so the URL parser cannot detect it. A slash is possible in
+// such a password too.
+const DIGIT_FIRST_PASSWORD = '2024#Secret1';
+const DIGIT_FIRST_SLASH_PASSWORD = '2024#Se/cret';
 const RULE = '||example.org^';
 const SERVER_PATH = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -243,15 +249,21 @@ describe('credentials in @include URLs', () => {
      * @param consoleOutput Captured console output.
      */
     const expectNoCredentials = (log, error, consoleOutput) => {
-        expect(log).not.toContain(USERNAME);
-        expect(log).not.toContain(PASSWORD);
-        expect(consoleOutput.join('\n')).not.toContain(USERNAME);
-        expect(consoleOutput.join('\n')).not.toContain(PASSWORD);
+        const secrets = [USERNAME, PASSWORD, DIGIT_FIRST_PASSWORD, DIGIT_FIRST_SLASH_PASSWORD];
+        const consoleText = consoleOutput.join('\n');
+        // A console inspection prints the own properties of an error and of
+        // every `cause`, which `String(error.stack)` does not cover.
+        const errorInspection = error ? util.inspect(error, { depth: null }) : '';
 
-        if (error) {
-            expect(String(error.stack)).not.toContain(USERNAME);
-            expect(String(error.stack)).not.toContain(PASSWORD);
-        }
+        secrets.forEach((secret) => {
+            expect(log).not.toContain(secret);
+            expect(consoleText).not.toContain(secret);
+            expect(errorInspection).not.toContain(secret);
+
+            if (error) {
+                expect(String(error.stack)).not.toContain(secret);
+            }
+        });
     };
 
     it('does not log credentials for a successful include', async () => {
@@ -321,8 +333,6 @@ describe('credentials in @include URLs', () => {
     });
 
     it('does not expose a scheme-less redirect url in the error', async () => {
-        // `stripUrlCredentials()` keeps the userinfo of a value without a
-        // scheme, so the redirect line is sanitized token by token.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `! Redirect: ${USERNAME}:${PASSWORD}@example.org/next.txt` },
@@ -334,10 +344,20 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     });
 
+    it('does not expose a scheme-less redirect url with a digit-first password', async () => {
+        const { error, log, consoleOutput } = await runCompile(
+            '@include "./local.txt"',
+            { 'local.txt': `! Redirect: ${USERNAME}:${DIGIT_FIRST_PASSWORD}@example.org/next.txt` },
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('contains redirect directive');
+        expect(error.message).toContain('! Redirect: example.org/next.txt');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
     it('does not expose a scheme-less redirect url whose password contains a space', async () => {
-        // The dependency helper keeps a password with a space only in a URL
-        // with a scheme, and a token-wise pass cannot see a scheme-less form:
-        // the colon and the at sign are in different tokens.
+        // The dependency's scheme-less text mode covers passwords with whitespace.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `! Redirect: ${USERNAME}:${PASSWORD} extra@example.org/next.txt` },
@@ -349,13 +369,60 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     });
 
+    it('does not expose a scheme-less redirect url whose password starts with a space', async () => {
+        // The text pass cannot redact this form: a colon followed by a space is
+        // an ordinary sentence shape, so only the known-URL pass covers it.
+        const { error, log, consoleOutput } = await runCompile(
+            '@include "./local.txt"',
+            { 'local.txt': `! Redirect: ${USERNAME}: ${PASSWORD}@example.org/next.txt` },
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('contains redirect directive');
+        expect(error.message).toContain('! Redirect: example.org/next.txt');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not expose a scheme-less redirect url with a slash in a digit-first password', async () => {
+        // A digit-first password can contain a slash, so the sanitizer must
+        // not stop the userinfo at a path separator.
+        const { error, log, consoleOutput } = await runCompile(
+            '@include "./local.txt"',
+            {
+                'local.txt': `! Redirect: sub/${USERNAME}:${DIGIT_FIRST_SLASH_PASSWORD}`
+                    + '@example.org/next.txt',
+            },
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('contains redirect directive');
+        expect(error.message).toContain('! Redirect: sub/example.org/next.txt');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
     it('does not expose a scheme-less preprocessor include target in the error', async () => {
         // A local file that `@include` pulls in can contain a `!#include`
         // whose target is a scheme-less credential form. The downloader
-        // resolves it as a local path and echoes it in the error.
+        // rejects the userinfo shape before it resolves the target as a path.
         const { error, log, consoleOutput } = await runCompile(
             '@include "./local.txt"',
             { 'local.txt': `!#include ${USERNAME}:${PASSWORD}@example.org/missing.txt` },
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Invalid !#include target: a scheme-less target cannot contain userinfo');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not expose a digit-first password in a scheme-less preprocessor include error', async () => {
+        // The slash in the password keeps a userinfo match from ending at a
+        // path separator, so the dependency helper decides each segment.
+        const { error, log, consoleOutput } = await runCompile(
+            '@include "./local.txt"',
+            {
+                'local.txt': `!#include ${USERNAME}:${DIGIT_FIRST_SLASH_PASSWORD}`
+                    + '@example.org/missing.txt',
+            },
         );
 
         expect(error).toBeInstanceOf(Error);
@@ -412,6 +479,28 @@ describe('credentials in @include URLs', () => {
     it('rejects a scheme-less external include without exposing credentials', async () => {
         const { error, log, consoleOutput } = await runDirective(
             `@include "${USERNAME}:${PASSWORD}@example.org/filter.txt"`,
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Invalid external include URL');
+        expect(error.message).toContain('example.org/filter.txt');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('rejects a scheme-less external include with a digit-first password', async () => {
+        const { error, log, consoleOutput } = await runDirective(
+            `@include "${USERNAME}:${DIGIT_FIRST_PASSWORD}@example.org/filter.txt"`,
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('Invalid external include URL');
+        expect(error.message).toContain('example.org/filter.txt');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('rejects a scheme-less external include with a digit-first password that contains a slash', async () => {
+        const { error, log, consoleOutput } = await runDirective(
+            `@include "${USERNAME}:${DIGIT_FIRST_SLASH_PASSWORD}@example.org/filter.txt"`,
         );
 
         expect(error).toBeInstanceOf(Error);
@@ -502,9 +591,8 @@ describe('credentials in @include URLs', () => {
     });
 
     it('redacts a scheme-less preprocessor include target the downloader did not sanitize', async () => {
-        // `stripUrlCredentials()` needs a scheme, so the guard passes the
-        // scheme-less form through. The message is sanitized token by token
-        // instead.
+        // The general error guard has no known URL, so it must still cover
+        // unknown scheme-less text.
         vi.spyOn(FiltersDownloader, 'resolveIncludes').mockRejectedValueOnce(
             new Error(
                 `Failed to resolve the include directive '!#include ${USERNAME}:${PASSWORD}@example.org/missing.txt'`,
@@ -531,6 +619,18 @@ describe('credentials in @include URLs', () => {
         expectNoCredentials(log, error, consoleOutput);
     }, 30000);
 
+    it('does not keep the raw include URL in the cause of a failed remote !#include', async () => {
+        // The compiler rethrows the include error with the original as
+        // `cause`, and a console inspection prints the own properties of every
+        // cause, so the include error must not keep the raw URL.
+        const { error, log, consoleOutput } = await runBuild(
+            `!#include ${credentialsUrl}/missing.txt`,
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expectNoCredentials(log, error, consoleOutput);
+    }, 30000);
+
     it.each([
         '..\\common.txt',
         '%2e%2e/common.txt',
@@ -551,8 +651,77 @@ describe('credentials in @include URLs', () => {
         expect(result.lines).toContain('||inside.example^');
         expect(result.lines.join('\n')).not.toContain('outside.example');
         expect(log).toContain(
-            `Ignoring !#include outside the directory of the containing file: '!#include ${target}'`,
+            `Ignoring !#include target rejected for the containing file: '!#include ${target}'`,
         );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it.each([
+        '!#include ../common.txt',
+        '  !#include ../common.txt',
+    ])('warns for a preprocessor include in an included file that leaves the directory: %s', async (directive) => {
+        // `compile()` trims template lines before `include()` resolves them,
+        // so only a directive from an included file covers the trim in
+        // `warnAboutDroppedPreprocessorIncludes()`.
+        const {
+            result, error, log, consoleOutput,
+        } = await runCompile(
+            '@include "./local.txt"',
+            {
+                'local.txt': `${directive}\n||inside.example^`,
+                '../common.txt': '||outside.example^',
+            },
+        );
+
+        expect(error).toBeUndefined();
+        expect(result.lines).toContain('||inside.example^');
+        expect(result.lines.join('\n')).not.toContain('outside.example');
+        expect(log).toContain(
+            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
+        );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it.each([
+        'file:///etc/passwd',
+        '.',
+    ])('warns when the downloader drops the local include target %s', async (target) => {
+        const {
+            result, error, log, consoleOutput,
+        } = await runCompile(`!#include ${target}\n||inside.example^`);
+
+        expect(error).toBeUndefined();
+        expect(result.lines).toContain('||inside.example^');
+        expect(log).toContain(
+            `Ignoring !#include target rejected for the containing file: '!#include ${target}'`,
+        );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not warn for a UNC path that the downloader treats as a local file', async () => {
+        const target = String.raw`\\server\share\x.txt`;
+        const { error, log, consoleOutput } = await runCompile(
+            `!#include ${target}\n||inside.example^`,
+        );
+
+        expect(error).toBeUndefined();
+        expect(log).toContain('ENOENT');
+        expect(log).not.toContain('Ignoring !#include target rejected');
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it.each([
+        'https://example.org/common.txt',
+        '//example.org/common.txt',
+    ])('does not warn for an absolute remote include %s', async (target) => {
+        vi.spyOn(FiltersDownloader, 'resolveIncludes').mockResolvedValueOnce([]);
+
+        const { error, log, consoleOutput } = await runCompile(
+            `!#include ${target}\n||inside.example^`,
+        );
+
+        expect(error).toBeUndefined();
+        expect(log).not.toContain('Ignoring !#include target rejected');
         expectNoCredentials(log, error, consoleOutput);
     });
 
@@ -567,7 +736,28 @@ describe('credentials in @include URLs', () => {
         expect(error).toBeUndefined();
         expect(result.lines).toContain('||inside.example^');
         expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../example.org/x.txt'",
+            "Ignoring !#include target rejected for the containing file: '!#include ../example.org/x.txt'",
+        );
+        expectNoCredentials(log, error, consoleOutput);
+    });
+
+    it('does not expose an out-of-directory include target whose password starts with a space', async () => {
+        // The text pass cannot redact this form, so the warning must sanitize
+        // the target with the known-URL pass.
+        const target = `../${USERNAME}: ${PASSWORD}@example.org/x.txt`;
+        const {
+            result, error, log, consoleOutput,
+        } = await runCompile(
+            '@include "./local.txt"',
+            {
+                'local.txt': `!#include ${target}\n||inside.example^`,
+            },
+        );
+
+        expect(error).toBeUndefined();
+        expect(result.lines).toContain('||inside.example^');
+        expect(log).toContain(
+            "Ignoring !#include target rejected for the containing file: '!#include ../example.org/x.txt'",
         );
         expectNoCredentials(log, error, consoleOutput);
     });
@@ -584,27 +774,7 @@ describe('credentials in @include URLs', () => {
         expect(result.lines).toContain('||inside.example^');
         expect(result.lines.join('\n')).not.toContain('outside.example');
         expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../common.txt'",
-        );
-        expectNoCredentials(log, error, consoleOutput);
-    });
-
-    it('warns when an included file has a preprocessor include that leaves the directory', async () => {
-        const {
-            result, error, log, consoleOutput,
-        } = await runCompile(
-            '@include "./local.txt"',
-            {
-                'local.txt': '!#include ../common.txt\n||inside.example^',
-                '../common.txt': '||outside.example^',
-            },
-        );
-
-        expect(error).toBeUndefined();
-        expect(result.lines).toContain('||inside.example^');
-        expect(result.lines.join('\n')).not.toContain('outside.example');
-        expect(log).toContain(
-            "Ignoring !#include outside the directory of the containing file: '!#include ../common.txt'",
+            "Ignoring !#include target rejected for the containing file: '!#include ../common.txt'",
         );
         expectNoCredentials(log, error, consoleOutput);
     });

@@ -31,7 +31,7 @@ and the platform configuration API (`platformsConfig`,
 
 ## Technical Context
 
-- **Language**: JavaScript (ES2022 modules), Node.js ^22.23.5 || ^24.22.1 || >=26.12.1
+- **Language**: JavaScript (ES2022 modules), Node.js ^22.23.5 || ^24.22.3 || >=26.13.1
 - **Package Manager**: pnpm >=10.33.4 and <11
 - **Bundler**: Rollup (single ESM output; `require()` relies on Node.js
   `require(ESM)`, enabled by default since Node.js 22.12)
@@ -324,6 +324,9 @@ Public API layer.
 - **Import extensions**: Omitted for local imports in `.js` files (`.js`, `.ts`
   extensions must not be specified; `import-x/extensions` reports either one).
   `.ts` files are exempt: the rule is off there.
+- **Downloader helpers**: Use public `@adguard/filters-downloader` helpers for
+  URL credential redaction and include-path containment instead of duplicating
+  their logic. Keep compiler-specific handling for deferred includes.
 - **Useless escape characters**: Not flagged.
 - **Param reassignment**: Permitted.
 - **Prefer destructuring**: Encouraged for objects in variable declarations,

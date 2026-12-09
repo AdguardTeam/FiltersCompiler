@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 
-import { stripUrlCredentials } from '@adguard/filters-downloader';
+import { redactErrorCredentials, stripUrlCredentials } from '@adguard/filters-downloader';
 
 import { logger } from './log';
 
@@ -71,171 +71,64 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
 };
 
 /**
- * Matches a scheme-less URL with a username and a password, for example
- * `user:pass@example.org/filter.txt`.
- *
- * A colon before the at sign is the userinfo separator. A local path, for
- * example `C:\filters\file@name.txt`, has no such separator, because a
- * separator follows the drive prefix.
- */
-const SCHEME_LESS_CREDENTIALS_REGEXP = /^[^/\\\s@]+:[^/\\\s@]*@/;
-
-/**
- * Matches the last path segment before the at sign when that segment is a
- * userinfo component, for example `user:pass` in
- * `sub/user:pass@example.org/filter.txt`.
- *
- * A scheme-less URL can follow a path prefix, which
- * {@link SCHEME_LESS_CREDENTIALS_REGEXP} does not match because it is anchored
- * at the first character. A local path with an at sign has no colon in the
- * segment before it, for example `filters/user@example.txt`, so it stays
- * unchanged.
- */
-const PREFIXED_SCHEME_LESS_CREDENTIALS_REGEXP = /^(.*?)([^/\\\s@]+:[^/\\\s@]*)@/;
-
-/**
  * Matches a URL that starts with a scheme and a slash or a backslash, for
  * example `https://`, `https:/`, or `https:\`.
  *
- * The scheme-less fallbacks in {@link sanitizeUrl} handle a value such as
+ * The known-URL pass in {@link sanitizeUrl} handles a value such as
  * `user:pass@example.org`, which has a colon but no slash after it. A real URL
- * can contain a `name:value@` segment in a path or a query, so the fallbacks
- * must not run on it: the sanitized value is logged and put into the error,
- * and it must name the URL that was requested.
+ * can contain a `name:value@` segment in its path, so the pass must not run on
+ * it: the sanitized value is logged and put into the error, and it must name
+ * the URL that was requested.
  */
 const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 
 /**
  * Removes the userinfo component from a URL, including a URL without a scheme.
  *
- * The dependency helper finds the userinfo only in a URL that has a scheme or
- * starts with `//`. An external `@include` accepts a scheme-less URL, for
- * example `user:pass@example.org/filter.txt`, because the `@include` directive
- * treats any value with a colon as an external URL. The helper parses that
- * form with a placeholder scheme, then removes the placeholder.
- *
- * A value that such a directive treats as external can also start with a path
- * prefix, for example `sub/user:pass@example.org/filter.txt`. The placeholder
- * scheme does not make a URL of that value, so the userinfo is dropped from the
- * matched position instead, and the prefix stays as it is.
+ * The dependency's scheme-less mode handles ordinary values, a path prefix,
+ * and a malformed password, for example
+ * `admin:2024#Se/cret@example.org/filter.txt`. A known download source can
+ * also have a password that starts with whitespace, which the text pass
+ * intentionally leaves unchanged; the dependency's known-URL pass redacts
+ * that form.
  *
  * @param url URL that may contain a username and a password.
  *
  * @returns URL without the userinfo component.
  */
 export const sanitizeUrl = (url: string): string => {
-    const sanitizedUrl = stripUrlCredentials(url);
+    if (!url.includes('@')) {
+        return url;
+    }
+
+    const sanitizedUrl = stripUrlCredentials(url, true);
 
     if (sanitizedUrl !== url) {
         return sanitizedUrl;
     }
 
     if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // The scheme-less form the fallbacks cover has no slash after the
-        // colon, so a value with one keeps the result the dependency helper
-        // produced. Without this guard the fallback rewrites a real URL whose
-        // path or query happens to contain `name:value@`.
+        // A value with a scheme can contain `name:value@` in a path, and the
+        // known-URL pass rewrites such a path segment. The sanitized value is
+        // logged and put into the error, so it must name the URL that was
+        // requested.
         return sanitizedUrl;
     }
 
-    if (SCHEME_LESS_CREDENTIALS_REGEXP.test(url)) {
-        const placeholder = 'http://';
-
-        return stripUrlCredentials(`${placeholder}${url}`).slice(placeholder.length);
-    }
-
-    const prefixedUserinfo = PREFIXED_SCHEME_LESS_CREDENTIALS_REGEXP.exec(url);
-
-    if (prefixedUserinfo !== null) {
-        const [, prefix, userinfo] = prefixedUserinfo;
-
-        return `${prefix}${url.slice(prefix.length + userinfo.length + 1)}`;
-    }
-
-    return sanitizedUrl;
+    return redactErrorCredentials(url, url) as string;
 };
 
 /**
- * Removes credentials from a whitespace-separated token of a text.
+ * Removes credentials from URLs and scheme-less download sources in text.
  *
- * A directive can quote a URL, and the quotes belong to the directive rather
- * than to the URL, so they stay when the userinfo is removed.
- *
- * @param token Token of a text.
- *
- * @returns Token without credentials.
- */
-const sanitizeToken = (token: string): string => {
-    const openingQuote = /^["']/.exec(token)?.[0] ?? '';
-    const closingQuote = openingQuote !== '' && token.length > 1 && token.endsWith(openingQuote)
-        ? openingQuote
-        : '';
-    const url = token.slice(openingQuote.length, token.length - closingQuote.length);
-
-    return `${openingQuote}${sanitizeUrl(url)}${closingQuote}`;
-};
-
-/**
- * Matches a scheme-less userinfo component whose password contains
- * whitespace, for example `user:pa ss@example.org/filter.txt`.
- *
- * The dependency helper handles whitespace in a password only for a URL with
- * a scheme. A scheme-less value is split on whitespace before the sanitizer
- * sees the whole component, so the token with the colon has no at sign and the
- * token with the at sign has no colon. This pass runs on the text before the
- * split.
- *
- * The match is conservative: the colon must be followed by a non-space
- * character, and the text after the at sign must look like a host, so a colon
- * in prose, for example `Error: something happened at user@example.org`, is
- * not treated as userinfo. A dotted host, `localhost`, a single-label host
- * with a path, query, or fragment, and a port or IPv6 literal are accepted, as
- * in the dependency helper.
- *
- * A path prefix, for example `sub/`, `./`, or `/`, is captured and kept, so
- * the redaction matches the token-wise scheme-less fallback. A value that
- * starts with a scheme and two slashes does not match: the prefix group can
- * consume only the first slash, and the username cannot start with the
- * second one. This keeps a real URL's `name:value@` path or query intact.
- */
-const SCHEME_LESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\@:]+):(?=\S)[^\s/\\]*?\s[^\s/\\]*@`
-    + String.raw`(?=[^\s/\\?#:]*[.:]|localhost(?:[/\\?#]|$)|[^\s/\\?#:.]+(?:[/\\?#]|$))`,
-    'gi',
-);
-
-/**
- * Removes a scheme-less userinfo component whose password contains whitespace.
- *
- * @param text Text that may contain a scheme-less URL with credentials.
- *
- * @returns Text without the scheme-less userinfo components.
- */
-const sanitizeSchemeLessUserinfo = (text: string): string => text.replace(
-    SCHEME_LESS_USERINFO_WITH_SPACE_REGEXP,
-    '$1',
-);
-
-/**
- * Removes credentials from every whitespace-separated token of a text.
- *
- * A message can contain a command line, a directive line, or a dependency
- * error, and the dependency helper finds the userinfo only in a URL that has a
- * scheme or starts with `//`. The helper therefore runs on the whole text
- * first, which keeps a password that contains a space, and then on each token,
- * which covers a scheme-less form that follows a path prefix. A scheme-less
- * password with a space is removed before the split, because the split would
- * separate the colon from the at sign. The whitespace, including line breaks,
- * is kept.
+ * The dependency's scheme-less mode covers path prefixes and passwords with
+ * whitespace.
  *
  * @param text Text that may contain URLs with credentials.
  *
  * @returns Text without credentials.
  */
-export const sanitizeText = (text: string): string => sanitizeSchemeLessUserinfo(stripUrlCredentials(text))
-    .split(/(\s+)/)
-    .map((part) => (part.trim() === '' ? part : sanitizeToken(part)))
-    .join('');
+export const sanitizeText = (text: string): string => stripUrlCredentials(text, true);
 
 /**
  * Checks that a value is a plain object.
@@ -255,81 +148,360 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
- * Removes credentials from an error message, stack, own enumerable
- * properties, and cause.
+ * Copies an error into a mutable object with the same prototype.
  *
- * The console prints these properties when it inspects an error, so the
- * `stdout`, `stderr`, and `output` properties of an `execFileSync` error must
- * not keep the userinfo component. Plain objects and arrays are redacted
- * recursively, and a `seen` set stops on cycles.
+ * The dependency redacts a frozen error that contains credentials by
+ * returning a mutable copy, but it leaves a frozen error unchanged when its
+ * text has no known credentials. The compiler text pass is broader, so it can
+ * still need to change such an error and must not write to a frozen object.
+ * Own properties keep their enumerability, and the copy stays an instance of
+ * the same error class.
  *
- * @param value Value to sanitize.
- * @param seen Objects that are already processed.
+ * @param error Error that cannot be changed in place.
  *
- * @returns Sanitized value.
+ * @returns Mutable copy of the error.
  */
-const sanitizeErrorValue = (value: unknown, seen: WeakSet<object>): unknown => {
-    if (typeof value === 'string') {
-        return sanitizeText(value);
+const copyError = (error: Error): Error => {
+    const copy = Object.create(Object.getPrototypeOf(error)) as Error;
+
+    const define = (property: string, value: unknown): void => {
+        Object.defineProperty(copy, property, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: Object.prototype.propertyIsEnumerable.call(error, property),
+        });
+    };
+
+    define('message', error.message);
+    if (error.stack !== undefined) {
+        define('stack', error.stack);
     }
 
-    if (typeof value !== 'object' || value === null || seen.has(value)) {
-        return value;
+    Object.keys(error).forEach((property) => {
+        define(property, (error as unknown as Record<string, unknown>)[property]);
+    });
+
+    if (Object.prototype.hasOwnProperty.call(error, 'cause')) {
+        define('cause', error.cause);
     }
 
-    seen.add(value);
+    if (error instanceof AggregateError) {
+        define('errors', error.errors);
+    }
 
+    return copy;
+};
+
+/**
+ * Rewrites the slots of an error, an array, or a plain object.
+ *
+ * A frozen container that needs a change becomes a mutable copy, because a
+ * write to a frozen object throws in an ES module. The redacted value of the
+ * container goes to the map, so a reference that is reached again can reuse
+ * it. The change checks use `Object.is`, so a `NaN` value does not count as
+ * changed on every pass.
+ *
+ * @param value Container to rewrite.
+ * @param seen Redacted value of each processed object.
+ * @param rewriteSlot Returns the rewritten value of a container slot.
+ *
+ * @returns Rewritten container.
+ */
+const rewriteContainer = (
+    value: object,
+    seen: WeakMap<object, unknown>,
+    rewriteSlot: (slot: unknown) => unknown,
+): unknown => {
     if (value instanceof Error) {
-        value.message = sanitizeText(value.message);
-        if (value.stack) {
-            value.stack = sanitizeText(value.stack);
-        }
-
+        const message = rewriteSlot(value.message) as string;
+        const stack = value.stack === undefined ? undefined : rewriteSlot(value.stack) as string;
         const properties = value as unknown as Record<string, unknown>;
+
+        const sanitizedProperties = new Map<string, unknown>();
         Object.keys(value).forEach((property) => {
-            properties[property] = sanitizeErrorValue(properties[property], seen);
+            sanitizedProperties.set(property, rewriteSlot(properties[property]));
         });
 
-        if (value.cause !== undefined) {
-            value.cause = sanitizeErrorValue(value.cause, seen);
+        const cause = value.cause === undefined
+            ? undefined
+            : rewriteSlot(value.cause);
+
+        const errors = value instanceof AggregateError ? value.errors : undefined;
+        const sanitizedErrors = errors?.map((nestedError) => rewriteSlot(nestedError));
+
+        const isChanged = !Object.is(message, value.message)
+            || !Object.is(stack, value.stack)
+            || !Object.is(cause, value.cause)
+            || (errors !== undefined
+                && sanitizedErrors !== undefined
+                && sanitizedErrors.some((nestedError, index) => !Object.is(nestedError, errors[index])))
+            || [...sanitizedProperties].some(
+                ([property, sanitizedValue]) => !Object.is(sanitizedValue, properties[property]),
+            );
+
+        // A frozen error without a change is returned as is, because a write
+        // would throw in an ES module.
+        if (!isChanged) {
+            return value;
         }
 
-        return value;
+        const target = Object.isFrozen(value) ? copyError(value) : value;
+        const targetProperties = target as unknown as Record<string, unknown>;
+
+        seen.set(value, target);
+
+        if (!Object.is(target.message, message)) {
+            target.message = message;
+        }
+
+        if (!Object.is(target.stack, stack)) {
+            target.stack = stack;
+        }
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            if (!Object.is(targetProperties[property], sanitizedValue)) {
+                targetProperties[property] = sanitizedValue;
+            }
+        });
+
+        if (!Object.is(target.cause, cause)) {
+            target.cause = cause;
+        }
+
+        if (target instanceof AggregateError && sanitizedErrors !== undefined) {
+            target.errors = sanitizedErrors;
+        }
+
+        return target;
     }
 
     if (Array.isArray(value)) {
-        value.forEach((element, index) => {
-            value[index] = sanitizeErrorValue(element, seen);
+        const elements: unknown[] = value;
+        const sanitizedElements = elements.map((element) => rewriteSlot(element));
+        const isChanged = sanitizedElements.some(
+            (sanitizedElement, index) => !Object.is(sanitizedElement, elements[index]),
+        );
+
+        if (!isChanged) {
+            return value;
+        }
+
+        // A write to a frozen array throws in an ES module, so a changed
+        // frozen array becomes a mutable copy.
+        const target: unknown[] = Object.isFrozen(elements) ? [...elements] : elements;
+
+        seen.set(value, target);
+
+        sanitizedElements.forEach((sanitizedElement, index) => {
+            if (!Object.is(target[index], sanitizedElement)) {
+                target[index] = sanitizedElement;
+            }
         });
 
-        return value;
+        return target;
     }
 
     if (isPlainObject(value)) {
+        const sanitizedProperties = new Map<string, unknown>();
         Object.keys(value).forEach((property) => {
-            value[property] = sanitizeErrorValue(value[property], seen);
+            sanitizedProperties.set(property, rewriteSlot(value[property]));
         });
 
-        return value;
+        const isChanged = [...sanitizedProperties].some(
+            ([property, sanitizedValue]) => !Object.is(sanitizedValue, value[property]),
+        );
+
+        if (!isChanged) {
+            return value;
+        }
+
+        // A write to a frozen object throws in an ES module, so a changed
+        // frozen object becomes a mutable copy that keeps its prototype.
+        const target: Record<string, unknown> = Object.isFrozen(value)
+            ? Object.assign(
+                Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>,
+                value,
+            )
+            : value;
+
+        seen.set(value, target);
+
+        sanitizedProperties.forEach((sanitizedValue, property) => {
+            if (!Object.is(target[property], sanitizedValue)) {
+                target[property] = sanitizedValue;
+            }
+        });
+
+        return target;
     }
 
     return value;
 };
 
 /**
+ * Removes credentials from an error message, stack, own enumerable
+ * properties, cause, and `AggregateError` entries.
+ *
+ * The console prints these properties when it inspects an error, so the
+ * `stdout`, `stderr`, and `output` properties of an `execFileSync` error must
+ * not keep the userinfo component. Plain objects and arrays are redacted
+ * recursively. The map keeps the redacted value of each processed object, so a
+ * repeated or cyclic reference sees the same redacted value. A frozen container
+ * that needs a change becomes a mutable copy, like a frozen error does.
+ *
+ * @param value Value to sanitize.
+ * @param seen Redacted value of each processed object.
+ *
+ * @returns Sanitized value.
+ */
+const sanitizeErrorValue = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
+    if (typeof value === 'string') {
+        return sanitizeText(value);
+    }
+
+    if (typeof value !== 'object' || value === null) {
+        return value;
+    }
+
+    if (seen.has(value)) {
+        return seen.get(value);
+    }
+
+    // Register the original before the recursion, so a cycle that leads back
+    // to it ends here instead of overflowing the stack. A redacted copy
+    // replaces this entry once it is created.
+    seen.set(value, value);
+
+    return rewriteContainer(value, seen, (slot) => sanitizeErrorValue(slot, seen));
+};
+
+/**
+ * State of a relinking pass over a sanitized error graph.
+ */
+type RelinkState = {
+    /**
+     * Whether the current pass changed a reference.
+     */
+    isChanged: boolean;
+};
+
+/**
+ * Points the references of a sanitized value at redacted values.
+ *
+ * A reference that resolves to a different object marks the pass as changed,
+ * so the caller repeats the pass until every reference is final.
+ *
+ * @param value Value to relink.
+ * @param seen Redacted value of each processed object.
+ * @param state Relinking pass state.
+ * @param visited Objects already visited in the current pass.
+ *
+ * @returns Value with every reference pointing at a redacted value.
+ */
+const relinkSanitizedValue = (
+    value: unknown,
+    seen: WeakMap<object, unknown>,
+    state: RelinkState,
+    visited: WeakSet<object>,
+): unknown => {
+    if (typeof value !== 'object' || value === null) {
+        return value;
+    }
+
+    const redacted = seen.has(value) ? seen.get(value) as unknown : value;
+
+    if (typeof redacted !== 'object' || redacted === null || visited.has(redacted)) {
+        return redacted;
+    }
+
+    visited.add(redacted);
+
+    return rewriteContainer(redacted, seen, (slot) => {
+        const sanitizedSlot = relinkSanitizedValue(slot, seen, state, visited);
+
+        // `Object.is` treats two `NaN` values as equal, so a `NaN` slot does
+        // not keep the relinking loop running.
+        if (!Object.is(sanitizedSlot, slot)) {
+            state.isChanged = true;
+        }
+
+        return sanitizedSlot;
+    });
+};
+
+/**
+ * Points every reference in a sanitized graph at the redacted value of its
+ * target.
+ *
+ * The sanitizing pass can reach a reference to a container before it knows
+ * that the container must be copied: a reference in a cycle is processed
+ * before the redacted value of the target exists, and a container can need a
+ * copy only because a nested reference changed. The pass repeats until no
+ * reference changes, because a changed reference can make a frozen container
+ * need a copy too.
+ *
+ * @param value Sanitized graph.
+ * @param seen Redacted value of each processed object.
+ *
+ * @returns Sanitized graph with every reference pointing at a redacted value.
+ */
+const relinkSanitizedGraph = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
+    let root = value;
+    const state: RelinkState = { isChanged: true };
+
+    while (state.isChanged) {
+        state.isChanged = false;
+
+        root = relinkSanitizedValue(root, seen, state, new WeakSet());
+    }
+
+    return root;
+};
+
+/**
  * Removes URL credentials from an error message, stack, and properties.
  *
- * A dependency error can contain a scheme-less form that the helper does not
- * recognize. Strings inside the properties are sanitized too, but a non-`Error`
- * value is returned unchanged: `execFileSync` throws only `Error` instances.
+ * The dependency handles nested errors, frozen properties, and a known download
+ * URL. The compiler's text pass then covers unknown scheme-less values too. A
+ * non-`Error` value stays unchanged: `execFileSync` throws only `Error`
+ * instances. A frozen container that needs no change keeps its identity, and
+ * one that does becomes a mutable copy; a reference that points back into the
+ * graph is moved to the copy, so a cycle cannot keep a reference to an
+ * original with credentials.
  *
  * @param error Error to sanitize.
+ * @param knownUrl Download URL whose credentials can contain any character.
  *
  * @returns Sanitized error or the original value when it is not an `Error`.
  */
-export const sanitizeError = (error: unknown): unknown => (error instanceof Error
-    ? sanitizeErrorValue(error, new WeakSet())
-    : error);
+export const sanitizeError = (error: unknown, knownUrl?: string): unknown => {
+    if (!(error instanceof Error)) {
+        return error;
+    }
+
+    const seen = new WeakMap<object, unknown>();
+    const sanitized = sanitizeErrorValue(redactErrorCredentials(error, knownUrl), seen);
+
+    return relinkSanitizedGraph(sanitized, seen);
+};
+
+/**
+ * Sanitizes an error from a download.
+ *
+ * A scheme-less source needs the known-URL pass for passwords with leading
+ * whitespace. A URL with a scheme can contain `name:value@` as path data, so
+ * the known-URL path scan must not change it.
+ *
+ * @param url Download URL.
+ * @param error Error thrown by the download.
+ *
+ * @returns Sanitized error.
+ */
+const sanitizeDownloadError = (url: string, error: unknown): unknown => sanitizeError(
+    error,
+    SCHEME_WITH_SLASHES_REGEXP.test(url) ? undefined : url,
+);
 
 /**
  * Number of times to retry downloading after the first failed attempt for `downloadFile` function.
@@ -349,7 +521,7 @@ export const RETRY_NUM = 5;
  * @returns Error that names the sanitized URL and keeps the curl error.
  */
 const createDownloadError = (url: string, error: unknown): Error => {
-    const cause = sanitizeError(error);
+    const cause = sanitizeDownloadError(url, error);
     const reason = cause instanceof Error ? cause.message : String(cause);
 
     return new Error(`Cannot download ${sanitizeUrl(url)}: ${reason}`, { cause });
@@ -376,7 +548,7 @@ export const downloadFile = async (url: string) => {
     try {
         return await tryDownloadFile(url);
     } catch (e) {
-        logger.warn(sanitizeError(e));
+        logger.warn(sanitizeDownloadError(url, e));
         logger.warn(`Retry downloading: ${sanitizeUrl(url)}`);
         try {
             return await tryDownloadFile(url, RETRY_NUM);

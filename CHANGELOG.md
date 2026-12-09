@@ -11,13 +11,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated [@adguard/filters-downloader] to v4.0.0.
+- Scheme-less `!#include` targets with a `userinfo@host` shape now fail with
+  a redacted error.
+- **Breaking:** `engines.node` is now
+  `^22.23.5 || ^24.22.3 || >=26.13.1`. Node.js 24.22.1–24.22.2 and
+  26.12.1–26.13.0 are no longer supported.
+
 ### Deprecated
 
 ### Removed
 
 ### Fixed
 
+- Credential redaction now covers scheme-less passwords with multiple
+  whitespace runs and leading whitespace in known download URLs.
+- Error sanitization now covers `AggregateError` entries, frozen errors, and
+  frozen arrays and plain objects in an error graph.
+- The compiler now warns about indented, absolute `file:`, and directory-only
+  `!#include` targets that the downloader drops.
+
 ### Security
+
+- Credentials in a `! Redirect:` target and in a dropped `!#include` target
+  are now removed from logs and error messages, including a scheme-less
+  password that starts with a space.
+- Credentials in a URL whose password starts with digits and then contains
+  `?` or `#` are now removed from logs and error messages.
+- A remote `!#include` that cannot be resolved no longer exposes its URL
+  credentials when the build error is logged or inspected.
 
 ## [4.2.0] - 2026-12-08
 
