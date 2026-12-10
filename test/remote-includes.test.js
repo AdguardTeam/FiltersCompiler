@@ -140,6 +140,19 @@ describe('remote !#include in an @include body', () => {
         expect(includedLines).toContain(REMOTE_RULE);
     });
 
+    it('defers a conditional relative nested !#include as an absolute URL', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include remote.txt',
+            '!#endif',
+        ].join('\n'));
+
+        const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, []);
+
+        expect(includedLines).toContain(`!#include ${remoteBaseUrl}/remote.txt`);
+        expect(downloadFile).toHaveBeenCalledTimes(1);
+    });
+
     it('rejects when a nested !#include returns 404', async () => {
         downloadFile.mockResolvedValue(`!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`);
 
@@ -297,6 +310,26 @@ describe('remote !#include in a filter template', () => {
                 return;
             }
 
+            if (req.url === '/conditional-parent.txt') {
+                res.writeHead(200, { 'Content-Type': 'text/plain' });
+                res.end([
+                    '!#if adguard_ext_safari',
+                    `!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`,
+                    '!#endif',
+                ].join('\n'));
+                return;
+            }
+
+            if (req.url === '/relative-parent.txt') {
+                res.writeHead(200, { 'Content-Type': 'text/plain' });
+                res.end([
+                    '!#if adguard_ext_safari',
+                    '!#include rules.txt',
+                    '!#endif',
+                ].join('\n'));
+                return;
+            }
+
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('Not Found');
         });
@@ -321,6 +354,7 @@ describe('remote !#include in a filter template', () => {
     });
 
     beforeEach(() => {
+        downloadFile.mockReset();
         rulesResponse = REMOTE_RULE;
         requestedPaths.length = 0;
     });
@@ -479,6 +513,169 @@ describe('remote !#include in a filter template', () => {
         expect(requestedPaths).not.toContain('/rules.txt');
 
         platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+    });
+
+    it('does not fetch a conditional !#include in a remote @include body at compile time', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            `!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`,
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/conditional-parent.txt"\n`);
+
+        await build(filtersDir, null, null, null, {}, null, null);
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        expect(filterContent).toContain(`!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`);
+        expect(requestedPaths).not.toContain(MISSING_INCLUDE_PATH);
+    });
+
+    it('does not fetch a conditional remote !#include in an @include body for an inactive platform', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            `!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`,
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/conditional-parent.txt"\n`);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent).not.toContain(MISSING_INCLUDE_PATH);
+        expect(requestedPaths).not.toContain(MISSING_INCLUDE_PATH);
+    });
+
+    it('rejects a missing conditional remote !#include in an @include body for an active platform', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            `!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`,
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/conditional-parent.txt"\n`, {
+            filterId: 90,
+        });
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await expect(build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard: true, adguard_ext_safari: true }),
+            null,
+            null,
+        ))
+            .rejects
+            .toThrow(new RegExp(`${MISSING_INCLUDE_PATH}.*\\b404\\b`, 's'));
+    });
+
+    it('resolves a conditional relative !#include in a remote @include body', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include rules.txt',
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/relative-parent.txt"\n`);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+        expect(requestedPaths).toContain('/rules.txt');
+    });
+
+    it('does not fetch a conditional local !#include in a local @include body', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include missing.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard: true }),
+            null,
+            null,
+        );
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        expect(filterContent).toContain('!#include missing.txt');
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent).not.toContain('missing.txt');
+    });
+
+    it('rejects a missing conditional local !#include in a local @include body', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n', { filterId: 91 });
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include missing.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await expect(build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard: true, adguard_ext_safari: true }),
+            null,
+            null,
+        ))
+            .rejects
+            .toThrow(/missing\.txt/);
+    });
+
+    it('resolves a conditional local !#include from a nested @include body directory', async () => {
+        createFilter('! Title: Remote Include Test\n@include "sub/body.txt"\n');
+        fs.mkdirSync(path.join(filterDir, 'sub'));
+        fs.writeFileSync(path.join(filterDir, 'sub', 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'sub', 'nested.txt'), REMOTE_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
         await build(
             filtersDir,
             null,

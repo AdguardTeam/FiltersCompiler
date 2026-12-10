@@ -478,6 +478,8 @@ export const include = async (filterDir, directiveLine, excluded) => {
         try {
             includedLines = await resolveIncludes(includedLines, originUrl, undefined, {
                 remoteOrigin: externalInclude,
+                deferConditionalIncludes: true,
+                deferredOrigin: filterDir,
             });
         } catch (e) {
             // Keep unknown scheme-less credentials out of upstream and local
@@ -541,17 +543,29 @@ export const include = async (filterDir, directiveLine, excluded) => {
  * @param {string[]} lines Array of lines.
  * @param {boolean} [deferRemoteIncludes] Leave a remote `!#include` for the
  * generator to resolve after the conditions. Set for a line inside a conditional block.
+ * @param {boolean} [deferConditionalIncludes] Leave any `!#include` inside a
+ * conditional block for the generator to resolve after the conditions. Set for
+ * an `@include` body.
  *
  * @returns {Promise<string[]>} Promise which resolves
  * to array of rules as a result of resolving preprocessor `!#include` directives.
  *
  * @throws {Error} Throws an error if unable to resolve `!#include` directives.
  */
-const getResolvedPreprocessorIncludes = async function (filterDir, filterName, lines, deferRemoteIncludes) {
+const getResolvedPreprocessorIncludes = async function (
+    filterDir,
+    filterName,
+    lines,
+    deferRemoteIncludes,
+    deferConditionalIncludes,
+) {
     warnAboutDroppedPreprocessorIncludes(filterDir, lines);
 
     try {
-        return await resolveIncludes(lines, filterDir, undefined, { deferRemoteIncludes });
+        return await resolveIncludes(lines, filterDir, undefined, {
+            deferRemoteIncludes,
+            deferConditionalIncludes,
+        });
     } catch (e) {
         // remote includes must fail the build: an unresolved directive would be
         // dropped by the converter and never reach the generator
@@ -576,6 +590,9 @@ const getResolvedPreprocessorIncludes = async function (filterDir, filterName, l
  * @param {string} [previousLine] Line preceding the first of `lines` in the template.
  * @param {boolean} [deferRemoteIncludes] Leave a remote `!#include` for the
  * generator to resolve after the conditions. Set for a line inside a conditional block.
+ * @param {boolean} [deferConditionalIncludes] Leave any `!#include` inside a
+ * conditional block for the generator to resolve after the conditions. Set for
+ * the lines of an `@include` body.
  *
  * @returns {Promise<string[]>} Promise which resolves to array of AdGuard syntax rules.
  */
@@ -587,12 +604,14 @@ const prepareAdgRules = async function (
     invalidRules,
     previousLine,
     deferRemoteIncludes,
+    deferConditionalIncludes,
 ) {
     const resolvedIncludes = await getResolvedPreprocessorIncludes(
         filterDir,
         filterName,
         lines,
         deferRemoteIncludes,
+        deferConditionalIncludes,
     );
     return convertRulesToAdgSyntax(resolvedIncludes, excluded, invalidRules, previousLine);
 };
@@ -667,6 +686,9 @@ export const compile = async function (filterDir, filterName, templateContent, t
 
             includedLines.forEach((line) => includedRules.push(line.trim()));
 
+            // An `@include` body can contain a conditional `!#include`. Keep it
+            // for the generator to resolve after the per-platform conditions, so
+            // an inactive platform never fetches the target.
             // eslint-disable-next-line no-await-in-loop
             includedRules = await prepareAdgRules(
                 filterDir,
@@ -674,6 +696,9 @@ export const compile = async function (filterDir, filterName, templateContent, t
                 includedRules,
                 excluded,
                 invalid,
+                undefined,
+                undefined,
+                true,
             );
 
             if (shouldIgnoreTrustLevel) {
