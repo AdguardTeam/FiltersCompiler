@@ -8,23 +8,34 @@ import { validateAndFilterRules, checkAffinityDirectives } from './validator';
 import { init, generate } from './platforms/generator';
 import { logger } from './utils/log';
 import { skipFilter, addFilter, create } from './utils/report';
-import {
-    RuleMasks,
-    hasHint,
-    isHint,
-    SPACE,
-    HINT_MASK,
-    NOT_OPTIMIZED_HINT,
-} from './rule/rule-masks';
+import { RuleMasks } from './rule/rule-masks';
 import { fixVersionComments, removeAdblockVersion } from './utils/workaround';
 import {
     downloadFile, sanitizeError, sanitizeText, sanitizeUrl,
 } from './utils/webutils';
 import { getFilterIdFromDirName } from './utils/utils';
-import { optimizeDomainBlockingRules } from './utils/builder-utils';
-import { getRemoteIncludeUrl, RemoteIncludeError, resolveIncludes } from './utils/include-resolver';
+import {
+    createDeferredIncludeMarker,
+    getRemoteIncludeUrl,
+    isIncludeDirective,
+    RemoteIncludeError,
+    resolveIncludes,
+} from './utils/include-resolver';
+import {
+    ADD_MODIFIERS_OPTION,
+    addNotOptimizedHints,
+    applyIncludeOptions,
+    EXCLUDE_OPTION,
+    hasIgnoreTrustLevelOption,
+    IGNORE_TRUST_LEVEL_OPTION,
+    NOT_OPTIMIZED_OPTION,
+    OPTIMIZE_DOMAIN_BLOCKING_RULES,
+    STRIP_COMMENTS_OPTION,
+} from './utils/include-options';
 import { exclude, getTrustLevelExclusionsFile } from './utils/rule-exclusions';
 import { makeRevision } from './utils/revision';
+
+export { addNotOptimizedHints };
 
 const TEMPLATE_FILE = 'template.txt';
 const FILTER_FILE = 'filter.txt';
@@ -35,21 +46,10 @@ const METADATA_FILE = 'metadata.json';
 const ADGUARD_FILTERS_SERVER_URL = 'https://filters.adtidy.org/';
 
 const SLASH = '/';
-const COMMA = ',';
 const EQUAL_SIGN = '=';
-const MODIFIERS_SEPARATOR = '$';
 const INCLUDE_DIRECTIVE = '@include ';
 const CONDITION_START_DIRECTIVE = '!#if';
 const CONDITION_END_DIRECTIVE = '!#endif';
-const STRIP_COMMENTS_OPTION = 'stripComments';
-const OPTIMIZE_DOMAIN_BLOCKING_RULES = 'optimizeDomainBlockingRules';
-const NOT_OPTIMIZED_OPTION = 'notOptimized';
-const EXCLUDE_OPTION = 'exclude';
-const ADD_MODIFIERS_OPTION = 'addModifiers';
-const IGNORE_TRUST_LEVEL_OPTION = 'ignoreTrustLevel';
-
-const NOT_OPTIMIZED_SUFFIX = `${SPACE}${NOT_OPTIMIZED_HINT}`;
-const NOT_OPTIMIZED_HINT_LINE = `${HINT_MASK}${NOT_OPTIMIZED_HINT}`;
 
 /**
  * Matches a preprocessor include directive line.
@@ -68,8 +68,6 @@ const REDIRECT_DIRECTIVE_REGEXP = /^(!\s?[Rr]edirect:)\s*(.*)$/;
  * Filter header tag for diff path which is needed for patch updates.
  */
 const DIFF_PATH_TAG = 'Diff-Path:';
-
-// TODO: Move include directive option functions to utils/builder-utils.js
 
 /**
  * Sync reads file content
@@ -102,119 +100,6 @@ const writeFile = function (path, data) {
  */
 const splitLines = function (string) {
     return string.split(/\r?\n/);
-};
-
-/**
- * Removes comments from lines
- *
- * @param lines
- */
-const stripComments = function (lines) {
-    logger.info('Stripping comments..');
-
-    return lines.filter((line, pos) => {
-        if (pos > 0 && lines[pos - 1].startsWith(RuleMasks.MASK_HINT)) {
-            return true;
-        }
-
-        if (
-            line.startsWith(RuleMasks.MASK_HINT)
-            || line.startsWith(RuleMasks.MASK_DIRECTIVES)
-        ) {
-            return true;
-        }
-
-        return !line.startsWith(RuleMasks.MASK_COMMENT);
-    });
-};
-
-/**
- * Adds not optimized hints.
- *
- * A hint applies only to the line that immediately follows it, so consumers
- * read it from the line right before the rule. The token is appended to an
- * existing hint line only when that line directly precedes the rule: a blank
- * line or a comment between them detaches the hint, and a separate hint line
- * is inserted instead.
- *
- * Lines are classified by their trimmed text: this runs on included lines that
- * `compile()` trims only later, so indentation must not hide a hint or a blank
- * line.
- *
- * Exported for unit tests.
- *
- * @param {string[]} lines Lines to process.
- *
- * @returns {string[]} Lines with the hints added.
- */
-export const addNotOptimizedHints = function (lines) {
-    logger.info('Adding hints..');
-
-    const result = [];
-    let previousLine = null;
-
-    lines.forEach((line) => {
-        const trimmedLine = line.trim();
-
-        if (!trimmedLine) {
-            previousLine = trimmedLine;
-            return;
-        }
-
-        const isRule = !trimmedLine.startsWith(RuleMasks.MASK_COMMENT);
-        const isHinted = isHint(previousLine);
-        const alreadyMarked = hasHint(previousLine, NOT_OPTIMIZED_HINT);
-
-        if (isRule) {
-            if (!isHinted) {
-                result.push(NOT_OPTIMIZED_HINT_LINE);
-            } else if (!alreadyMarked) {
-                const hintIndex = result.length - 1;
-                result[hintIndex] = `${result[hintIndex]}${NOT_OPTIMIZED_SUFFIX}`;
-            }
-        }
-
-        result.push(line);
-        previousLine = trimmedLine;
-    });
-
-    return result;
-};
-
-/**
- * Adds or updates modifiers in each line of the given array of lines.
- *
- * @param {string[]} lines - An array of text lines.
- * @param {string} modifiersStr - Modifiers as a string to add.
- * @returns {string[]} - An array of modified lines.
- */
-const addModifiers = (lines, modifiersStr) => {
-    return lines.map((line) => {
-        // If the line is empty or contains only whitespace, it returns a comment mask
-        if (!line || line.trim() === '') {
-            return RuleMasks.MASK_COMMENT;
-        }
-        // If the line starts with a host file comment mask, it replaces it with a comment mask
-        if (line.startsWith(RuleMasks.MASK_HOST_FILE_COMMENT)) {
-            return line.replace(RuleMasks.MASK_HOST_FILE_COMMENT, RuleMasks.MASK_COMMENT);
-        }
-        // If the line starts with a comment mask, it returns the line as is.
-        if (line.startsWith(RuleMasks.MASK_COMMENT)) {
-            return line;
-        }
-        // If the line does not contain a modifiers separator, it appends the given modifiers string
-        if (!line.includes(MODIFIERS_SEPARATOR)) {
-            return `${line}${MODIFIERS_SEPARATOR}${modifiersStr}`;
-        }
-        // If the line already contains modifiers, combine the existing modifiers with the new ones,
-        // ensuring no duplicates, and return the line with the updated modifiers.
-        const [rule, existingModifiersStr] = line.split(MODIFIERS_SEPARATOR);
-        const existingModifiers = existingModifiersStr.split(COMMA);
-        const newModifiers = modifiersStr.split(COMMA);
-        const combinedModifiers = [...new Set([...existingModifiers, ...newModifiers])].join(COMMA);
-
-        return `${rule}${MODIFIERS_SEPARATOR}${combinedModifiers}`;
-    });
 };
 
 /**
@@ -403,6 +288,77 @@ const checkRedirects = function (lines, url) {
 };
 
 /**
+ * Returns the target of a preprocessor include directive line.
+ *
+ * @param {string} line Include directive line.
+ *
+ * @returns Trimmed directive target, or an empty string.
+ */
+const getIncludeTarget = function (line) {
+    const match = PREPROCESSOR_INCLUDE_REGEXP.exec(line.trim());
+    return match ? match[1].trim() : '';
+};
+
+/**
+ * Checks if an include target can contain credentials.
+ *
+ * The downloader rejects a scheme-less userinfo target. That check is not
+ * exported, so a body with such a target is resolved before the platform
+ * conditions instead of deferred. The target then never reaches a build
+ * artifact.
+ *
+ * @param {string} line Include directive line.
+ *
+ * @returns `true` if the target can contain credentials.
+ */
+const hasIncludeCredentials = function (line) {
+    const target = getIncludeTarget(line);
+
+    if (!target) {
+        return false;
+    }
+
+    if (stripUrlCredentials(target) !== target) {
+        return true;
+    }
+
+    return getRemoteIncludeUrl(line) === null && target.includes('@');
+};
+
+/**
+ * Writes the origin and options of an `@include` body next to each deferred
+ * `!#include` directive. The generator reads the metadata to keep the same
+ * origin, same-origin validation, and directive options after the platform
+ * conditions.
+ *
+ * @param {string[]} lines Included lines.
+ * @param {string} originUrl Origin of the included body.
+ * @param {boolean} remoteOrigin `true` when the origin is a remote URL.
+ * @param {Array<{name: string, value: boolean|string}>} options Include options.
+ * @param {string} filterDir Filter directory.
+ *
+ * @returns Lines with marker comments before deferred include directives.
+ */
+const addDeferredIncludeMarkers = function (lines, originUrl, remoteOrigin, options, filterDir) {
+    const origin = remoteOrigin
+        ? originUrl
+        : path.relative(filterDir, originUrl).split(path.sep).join('/');
+    const marker = createDeferredIncludeMarker({ origin, remoteOrigin, options });
+    const result = [];
+
+    // eslint-disable-next-line no-restricted-syntax
+    for (const line of lines) {
+        if (isIncludeDirective(line)) {
+            result.push(marker);
+        }
+
+        result.push(line);
+    }
+
+    return result;
+};
+
+/**
  * @typedef {object} ParsedIncludeResult
  * @property {string[]} includedLines Included rules.
  * @property {boolean} shouldIgnoreTrustLevel Indicates whether the metadata's trust level should be ignored.
@@ -428,7 +384,7 @@ export const include = async (filterDir, directiveLine, excluded) => {
         throw new Error(`Invalid include directive: '${sanitizeDirectiveLine(directiveLine.trim())}'`);
     }
 
-    const ignoreTrustLevel = options.some(({ name }) => name === IGNORE_TRUST_LEVEL_OPTION);
+    const ignoreTrustLevel = hasIgnoreTrustLevelOption(options);
 
     const externalInclude = url.includes(':');
 
@@ -475,11 +431,17 @@ export const include = async (filterDir, directiveLine, excluded) => {
             warnAboutDroppedPreprocessorIncludes(originUrl, includedLines);
         }
 
+        // A remote origin with credentials must resolve its nested includes
+        // while the credentials are available. A marker in `filter.txt` would
+        // copy the userinfo into a build artifact.
+        const originHasCredentials = externalInclude && stripUrlCredentials(originUrl) !== originUrl;
+        const canDeferConditionalIncludes = !originHasCredentials
+            && !includedLines.some((line) => isIncludeDirective(line) && hasIncludeCredentials(line));
+
         try {
             includedLines = await resolveIncludes(includedLines, originUrl, undefined, {
                 remoteOrigin: externalInclude,
-                deferConditionalIncludes: true,
-                deferredOrigin: filterDir,
+                deferConditionalIncludes: canDeferConditionalIncludes,
             });
         } catch (e) {
             // Keep unknown scheme-less credentials out of upstream and local
@@ -489,38 +451,19 @@ export const include = async (filterDir, directiveLine, excluded) => {
 
         includedLines = removeAdblockVersion(includedLines);
 
-        // eslint-disable-next-line no-restricted-syntax
-        for (const { name, value } of options) {
-            let optionsExcludePath;
-            switch (name) {
-                case EXCLUDE_OPTION:
-                    optionsExcludePath = path.join(filterDir, value);
-                    includedLines = exclude(includedLines, optionsExcludePath, excluded);
-                    break;
-                case STRIP_COMMENTS_OPTION:
-                    includedLines = stripComments(includedLines);
-                    break;
-                case OPTIMIZE_DOMAIN_BLOCKING_RULES:
-                    // eslint-disable-next-line no-await-in-loop
-                    includedLines = await optimizeDomainBlockingRules(includedLines);
-                    break;
-                case NOT_OPTIMIZED_OPTION:
-                    includedLines = addNotOptimizedHints(includedLines);
-                    break;
-                case ADD_MODIFIERS_OPTION:
-                    includedLines = addModifiers(includedLines, value);
-                    break;
-                case IGNORE_TRUST_LEVEL_OPTION:
-                    if (externalInclude) {
-                        // eslint-disable-next-line max-len
-                        throw new Error(stripUrlCredentials(`Trust level ignoring option is not supported for external includes: ${directiveLine}`));
-                    }
-                    shouldIgnoreTrustLevel = true;
-                    break;
-                default:
-                    break;
-            }
+        if (ignoreTrustLevel && externalInclude) {
+            // eslint-disable-next-line max-len
+            throw new Error(stripUrlCredentials(`Trust level ignoring option is not supported for external includes: ${directiveLine}`));
         }
+
+        includedLines = await applyIncludeOptions(includedLines, options, filterDir, excluded);
+
+        // The deferred directive keeps the origin and the options of its
+        // `@include` body. The generator applies both after the platform
+        // conditions.
+        includedLines = addDeferredIncludeMarkers(includedLines, originUrl, externalInclude, options, filterDir);
+
+        shouldIgnoreTrustLevel = ignoreTrustLevel;
 
         includedLines = fixVersionComments(includedLines);
     } else {

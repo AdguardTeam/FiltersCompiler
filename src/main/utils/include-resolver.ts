@@ -1,8 +1,5 @@
-import path from 'node:path';
-
 import {
     FiltersDownloader,
-    resolveIncludePath,
     stripUrlCredentials,
     type DefinedExpressions,
 } from '@adguard/filters-downloader';
@@ -19,6 +16,12 @@ const CONDITION_START_DIRECTIVE = '!#if';
 const CONDITION_END_DIRECTIVE = '!#endif';
 
 /**
+ * Prefix of the internal comment that carries the metadata of a deferred
+ * include. The generator removes the comment before it writes platform output.
+ */
+const DEFERRED_INCLUDE_MARKER = '! [FiltersCompilerDeferredInclude] ';
+
+/**
  * Absolute external URL, including protocol-relative URLs. `file://` URLs are
  * excluded because they have no usable URL origin.
  */
@@ -28,6 +31,47 @@ const ABSOLUTE_EXTERNAL_URL = /^(?!file)(?:[a-z]+:)?\/\//i;
  * Absolute URL with a scheme. Used to detect a remote default origin.
  */
 const ABSOLUTE_URL = /^[a-z]+:\/\//i;
+
+/**
+ * An `@include` directive option that must apply to a deferred include.
+ */
+export interface DeferredIncludeOption {
+    /**
+     * Option name.
+     */
+    name: string;
+
+    /**
+     * Option value.
+     */
+    value: boolean | string;
+}
+
+/**
+ * Metadata of a deferred include.
+ *
+ * The compile stage writes the metadata as an internal comment before the
+ * directive. The generator reads it, resolves the directive with the original
+ * origin, and removes the comment.
+ */
+export interface DeferredIncludeMetadata {
+    /**
+     * Origin used to resolve the directive. For a local origin this is a path
+     * relative to the filter directory. For a remote origin this is the
+     * credential-free origin URL.
+     */
+    origin: string;
+
+    /**
+     * `true` when the origin is a remote URL.
+     */
+    remoteOrigin: boolean;
+
+    /**
+     * Options of the parent `@include` directive.
+     */
+    options: DeferredIncludeOption[];
+}
 
 /**
  * Error thrown when a remote preprocessor `!#include` cannot be resolved.
@@ -86,75 +130,47 @@ export const getRemoteIncludeUrl = (line: string): string | null => {
 export const isIncludeDirective = (line: string): boolean => line.trim().startsWith(INCLUDE_DIRECTIVE);
 
 /**
- * Returns the target of a preprocessor include directive line.
+ * Creates the internal comment that carries deferred include metadata.
  *
- * @param line Include directive line.
+ * @param metadata Deferred include metadata.
  *
- * @returns Trimmed target of the directive.
+ * @returns Marker comment line.
  */
-const getIncludeTarget = (line: string): string => line.trim().substring(INCLUDE_DIRECTIVE.length).trim();
+export const createDeferredIncludeMarker = (metadata: DeferredIncludeMetadata): string => {
+    return `${DEFERRED_INCLUDE_MARKER}${JSON.stringify(metadata)}`;
+};
 
 /**
- * Checks if a local include target has a scheme-less userinfo component.
+ * Reads deferred include metadata from an internal comment.
  *
- * The downloader rejects such a target before it resolves the path, so a
- * deferred line with this target must stay unchanged: the rejection must still
- * happen before any file access.
+ * @param line Line to check.
  *
- * @param target Include target.
- *
- * @returns `true` if the target starts with a scheme-less userinfo component.
+ * @returns Metadata, or `null` if the line is not a valid marker comment.
  */
-const isSchemalessUserinfoTarget = (target: string): boolean => /^[^/\\?#]*:[^/\\?#]*@/.test(target);
-
-/**
- * Rewrites a deferred include target against the origin that resolves it later.
- *
- * A local target must resolve to the same file from the filter directory as it
- * would from the origin of the included body. A relative target in a remote
- * body must become an absolute URL. A target outside the original directory is
- * dropped, as the downloader would drop it.
- *
- * @param line Include directive line.
- * @param defaultOrigin Origin of the included body.
- * @param deferredOrigin Origin that resolves the deferred directive later.
- *
- * @returns Deferred directive line, or `null` when the downloader would drop
- * the target.
- */
-const deferIncludeLine = (
-    line: string,
-    defaultOrigin: string,
-    deferredOrigin?: string,
-): string | null => {
+export const parseDeferredIncludeMarker = (line: string): DeferredIncludeMetadata | null => {
     const trimmedLine = line.trim();
 
-    if (deferredOrigin === undefined || deferredOrigin === defaultOrigin) {
-        return trimmedLine;
-    }
-
-    const target = getIncludeTarget(trimmedLine);
-
-    // An absolute URL and a scheme-less userinfo target resolve or fail the
-    // same way from any origin.
-    if (ABSOLUTE_EXTERNAL_URL.test(target) || isSchemalessUserinfoTarget(target)) {
-        return trimmedLine;
-    }
-
-    const resolvedTarget = resolveIncludePath(target, defaultOrigin);
-
-    if (resolvedTarget === null) {
+    if (!trimmedLine.startsWith(DEFERRED_INCLUDE_MARKER)) {
         return null;
     }
 
-    if (ABSOLUTE_EXTERNAL_URL.test(defaultOrigin)) {
-        return `${INCLUDE_DIRECTIVE} ${resolvedTarget}`;
+    try {
+        const parsed: unknown = JSON.parse(trimmedLine.substring(DEFERRED_INCLUDE_MARKER.length));
+
+        if (
+            typeof parsed !== 'object'
+            || parsed === null
+            || typeof (parsed as DeferredIncludeMetadata).origin !== 'string'
+            || typeof (parsed as DeferredIncludeMetadata).remoteOrigin !== 'boolean'
+            || !Array.isArray((parsed as DeferredIncludeMetadata).options)
+        ) {
+            return null;
+        }
+
+        return parsed as DeferredIncludeMetadata;
+    } catch {
+        return null;
     }
-
-    const absoluteTarget = path.resolve(defaultOrigin, resolvedTarget);
-    const relativeTarget = path.relative(deferredOrigin, absoluteTarget);
-
-    return `${INCLUDE_DIRECTIVE} ${relativeTarget}`;
 };
 
 /**
@@ -182,13 +198,6 @@ export interface ResolveIncludesOptions {
      * never fetches the target.
      */
     deferConditionalIncludes?: boolean;
-
-    /**
-     * Origin that resolves a deferred include later. The target of a deferred
-     * include is rewritten against this origin, so it resolves to the same file
-     * or URL as it would from the origin of the included body.
-     */
-    deferredOrigin?: string;
 }
 
 /**
@@ -200,8 +209,10 @@ export interface ResolveIncludesOptions {
  * default origin. A remote include inside a conditional block is left in place
  * for the caller to resolve after the conditions, so an inactive branch is
  * never fetched. With `deferConditionalIncludes`, a local include inside a
- * conditional block is left in place too. A deferred target is rewritten
- * against `deferredOrigin`, so it resolves to the same file or URL later.
+ * conditional block is left in place too. The caller that sets
+ * `deferConditionalIncludes` must write the origin and the options next to the
+ * deferred directive, so the later resolution keeps them.
+ *
  * When the default origin is a remote URL, the directives are delegated
  * unchanged, so the downloader keeps its same-origin validation, unless
  * `deferConditionalIncludes` requires a walk over the lines.
@@ -269,12 +280,7 @@ export const resolveIncludes = async (
         if (shouldDefer) {
             // eslint-disable-next-line no-await-in-loop
             await resolveBatch();
-
-            const deferredLine = deferIncludeLine(trimmedLine, defaultOrigin, options?.deferredOrigin);
-
-            if (deferredLine !== null) {
-                result.push(deferredLine);
-            }
+            result.push(trimmedLine);
             continue;
         }
 

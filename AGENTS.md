@@ -83,7 +83,7 @@ and the platform configuration API (`platformsConfig`,
 │           ├── report.js              # Compilation report builder
 │           ├── rule-exclusions.ts     # Trust-level rule exclusions shared by builder and generator
 │           ├── builder-utils.js       # Helper functions (domain optimization)
-│           ├── include-resolver.ts    # Remote-aware preprocessor !#include resolution
+│           ├── include-resolver.ts    # Preprocessor !#include resolution and deferred conditional includes
 │           ├── extended-css-validator.js  # CSS selector validation
 │           ├── concurrent.ts          # Bounded-concurrency task runner
 │           ├── revision.ts            # Revision hash and version maintenance
@@ -268,7 +268,7 @@ project's layers, from top to bottom:
 | --- | --- | --- |
 | Public API | Entry point, export surface | `src/index.js` |
 | Core Pipeline | Compilation orchestration, include resolution | `src/main/builder.js` |
-| Include Resolution | Remote `!#include` resolution and same-origin validation | `src/main/utils/include-resolver.ts` |
+| Include Resolution | Local and remote `!#include` resolution, deferred conditional includes, and same-origin validation | `src/main/utils/include-resolver.ts` |
 | Platform Generator | Platform-specific output, `!#if` resolution | `src/main/platforms/generator.js` |
 | Supporting Modules | Rule conversion, validation, optimization | `converter.js`, `validator.js`, `optimization.ts`, etc. |
 | Utilities | Logging, reporting, versioning, workarounds | `src/main/utils/*` |

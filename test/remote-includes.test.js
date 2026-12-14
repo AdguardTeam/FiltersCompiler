@@ -140,7 +140,7 @@ describe('remote !#include in an @include body', () => {
         expect(includedLines).toContain(REMOTE_RULE);
     });
 
-    it('defers a conditional relative nested !#include as an absolute URL', async () => {
+    it('defers a conditional relative nested !#include with its origin', async () => {
         downloadFile.mockResolvedValue([
             '!#if adguard_ext_safari',
             '!#include remote.txt',
@@ -149,7 +149,10 @@ describe('remote !#include in an @include body', () => {
 
         const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, []);
 
-        expect(includedLines).toContain(`!#include ${remoteBaseUrl}/remote.txt`);
+        const marker = includedLines.find((line) => line.startsWith('! [FiltersCompilerDeferredInclude] '));
+
+        expect(includedLines).toContain('!#include remote.txt');
+        expect(marker).toContain(`"origin":"${remoteBaseUrl}"`);
         expect(downloadFile).toHaveBeenCalledTimes(1);
     });
 
@@ -854,6 +857,152 @@ describe('remote !#include in a filter template', () => {
         expect(secondRevision.timeUpdated).toBeGreaterThanOrEqual(firstRevision.timeUpdated);
         expect(platformContent.split(/\r?\n/)).toContain(CHANGED_REMOTE_RULE);
         expect(platformContent.split(/\r?\n/)).not.toContain(REMOTE_RULE);
+    });
+
+    it('applies /ignoreTrustLevel to rules from a deferred conditional !#include', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /ignoreTrustLevel\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), SCRIPTLET_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).toContain(SCRIPTLET_RULE);
+    });
+
+    it('applies /exclude to rules from a deferred conditional !#include', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /exclude="nested-exclude.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), REMOTE_RULE);
+        fs.writeFileSync(path.join(filterDir, 'nested-exclude.txt'), REMOTE_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).not.toContain(REMOTE_RULE);
+    });
+
+    it('rejects a conditional cross-origin absolute !#include in a remote @include body', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include http://other.example/rules.txt',
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/parent.txt"\n`, { filterId: 92 });
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await expect(build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        ))
+            .rejects
+            .toThrow(/Include url is rejected with origin/);
+    });
+
+    it('resolves a conditional local !#include in an @include body outside the filter directory', async () => {
+        createFilter('! Title: Remote Include Test\n@include "../common/body.txt"\n');
+        const commonDir = path.join(filtersDir, 'common');
+        fs.mkdirSync(commonDir);
+        fs.writeFileSync(path.join(commonDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include shared.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(commonDir, 'shared.txt'), REMOTE_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+    });
+
+    it('does not write @include URL credentials into filter.txt for a deferred !#include', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include rules.txt',
+            '!#endif',
+        ].join('\n'));
+        const credentialParent = `http://${USERNAME}:${PASSWORD}@127.0.0.1:${remotePort}/parent.txt`;
+        createFilter(`! Title: Remote Include Test\n@include "${credentialParent}"\n`);
+
+        await build(filtersDir, null, null, null, {}, null, null);
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        expect(filterContent).not.toContain(PASSWORD);
+        expect(filterContent).not.toContain('!#include');
+        expect(requestedPaths).toContain('/rules.txt');
+    });
+
+    it('rejects a conditional scheme-less userinfo !#include in a remote @include body', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include /user:pass@example.org/x.txt',
+            '!#endif',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/parent.txt"\n`, { filterId: 93 });
+
+        await expect(build(filtersDir, null, null, null, {}, null, null))
+            .rejects
+            .toThrow(/scheme-less target cannot contain userinfo/);
+    });
+
+    it('still resolves a conditional !#include in a second-level nested file at compile time', async () => {
+        // Pre-existing limitation: the deferral covers directives directly in
+        // the @include body, not directives inside a nested included file.
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n', { filterId: 94 });
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), '!#include nested.txt\n');
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include missing.txt',
+            '!#endif',
+        ].join('\n'));
+
+        await expect(build(filtersDir, null, null, null, {}, null, null))
+            .rejects
+            .toThrow(/missing\.txt/);
     });
 
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {

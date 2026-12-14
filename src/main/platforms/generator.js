@@ -25,7 +25,15 @@ import { RuleMasks } from '../rule/rule-masks';
 import { LEGACY_PLATFORMS, MAC_V1_PLATFORM, MAC_V2_PLATFORM } from '../platforms-config';
 import { ENTITY_KINDS, KEY_PREFIXES, parseLocaleMessages } from '../utils/locale-messages';
 import { readJsonOrNull } from '../utils/read-json';
-import { isIncludeDirective, resolveIncludes } from '../utils/include-resolver';
+import {
+    isIncludeDirective,
+    parseDeferredIncludeMarker,
+    resolveIncludes,
+} from '../utils/include-resolver';
+import {
+    applyIncludeOptions,
+    hasIgnoreTrustLevelOption,
+} from '../utils/include-options';
 import { exclude, getTrustLevelExclusionsFile } from '../utils/rule-exclusions';
 import { makeRevision } from '../utils/revision';
 import { addFilterDetails } from '../utils/report';
@@ -1034,13 +1042,37 @@ const resolveDeferredIncludes = async (
 ) => {
     const CONTEXT_LINES = 3;
     const result = [];
+    let deferredMetadata = null;
 
     // eslint-disable-next-line no-restricted-syntax
     for (const rule of rules) {
+        const markerMetadata = parseDeferredIncludeMarker(rule);
+
+        if (markerMetadata) {
+            deferredMetadata = markerMetadata;
+            continue;
+        }
+
         if (!isIncludeDirective(rule)) {
+            // A marker must directly precede its directive. Reset it, so a
+            // malformed input cannot apply one body's metadata to another line.
+            deferredMetadata = null;
             result.push(rule);
             continue;
         }
+
+        const metadata = deferredMetadata;
+        deferredMetadata = null;
+
+        let origin = filterDir;
+
+        if (metadata) {
+            origin = metadata.remoteOrigin
+                ? metadata.origin
+                : path.resolve(filterDir, metadata.origin);
+        }
+        const remoteOrigin = metadata?.remoteOrigin ?? false;
+        const options = metadata?.options ?? [];
 
         // Resolve the directive with the previous lines as context, so a
         // failure keeps the same error message as a bulk resolution. Resolved
@@ -1048,15 +1080,29 @@ const resolveDeferredIncludes = async (
         const context = result.slice(-CONTEXT_LINES);
 
         // eslint-disable-next-line no-await-in-loop
-        const resolved = await resolveIncludes([...context, rule.trim()], filterDir, defines);
+        const resolved = await resolveIncludes(
+            [...context, rule.trim()],
+            origin,
+            defines,
+            { remoteOrigin },
+        );
         const included = resolved.slice(context.length);
 
         if (onIncluded) {
             onIncluded(included);
         }
 
-        let includedRules = convertRulesToAdgSyntax(included, excluded, invalid);
-        includedRules = exclude(includedRules, trustLevelSettings, excluded);
+        // The options of the parent `@include` apply to the deferred rules
+        // before conversion, as they do in the compile stage.
+        // eslint-disable-next-line no-await-in-loop
+        const optionedRules = await applyIncludeOptions(included, options, filterDir, excluded);
+
+        let includedRules = convertRulesToAdgSyntax(optionedRules, excluded, invalid);
+
+        if (!hasIgnoreTrustLevelOption(options)) {
+            includedRules = exclude(includedRules, trustLevelSettings, excluded);
+        }
+
         includedRules = exclude(includedRules, excludeFilePath, excluded);
         includedRules = validateAndFilterRules(includedRules, excluded, invalid, filterName);
 
