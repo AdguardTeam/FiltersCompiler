@@ -4,7 +4,7 @@ import {
     expect,
 } from 'vitest';
 
-import { stripUrlCredentials } from '@adguard/filters-downloader';
+import { stripKnownUrlCredentials, stripUrlCredentials } from '@adguard/filters-downloader';
 
 import {
     sanitizeError,
@@ -28,6 +28,39 @@ describe('stripUrlCredentials', () => {
     it('removes a percent-encoded password', () => {
         expect(stripUrlCredentials('https://user:p%40ss@example.org/filter.txt'))
             .toBe('https://example.org/filter.txt');
+    });
+
+    it('removes a password that starts with whitespace', () => {
+        expect(stripUrlCredentials('https://user: pass@example.org/filter.txt', true))
+            .toBe('https://example.org/filter.txt');
+    });
+
+    it('removes credentials from every path segment in scheme-less mode', () => {
+        expect(stripUrlCredentials(
+            'dir/user:pass@example.net/other/second:secret@example.com/filter.txt',
+            true,
+        )).toBe('dir/example.net/other/example.com/filter.txt');
+    });
+
+    it.each([
+        {
+            scheme: 'ftp',
+            url: 'ftp:user:pass@example.org/filter.txt',
+            expected: 'ftp:example.org/filter.txt',
+        },
+        {
+            scheme: 'ws',
+            url: 'ws:user:pass@example.org/filter.txt',
+            expected: 'ws:example.org/filter.txt',
+        },
+        {
+            scheme: 'wss',
+            url: 'wss:user:pass@example.org/filter.txt',
+            expected: 'wss:example.org/filter.txt',
+        },
+    ])('removes credentials from a $scheme URL without slashes', ({ url, expected }) => {
+        expect(stripUrlCredentials(url, true)).toBe(expected);
+        expect(stripUrlCredentials(url)).toBe(expected);
     });
 
     it('keeps @ characters in the path, query, and fragment', () => {
@@ -97,6 +130,18 @@ describe('stripUrlCredentials', () => {
     });
 });
 
+describe('stripKnownUrlCredentials', () => {
+    it('removes credentials from a URL path', () => {
+        expect(stripKnownUrlCredentials('https://example.org/dir/user:pass@example.net/missing.txt'))
+            .toBe('https://example.org/dir/example.net/missing.txt');
+    });
+
+    it('removes a password that starts with whitespace', () => {
+        expect(stripKnownUrlCredentials('user: pass@example.org/filter.txt'))
+            .toBe('example.org/filter.txt');
+    });
+});
+
 describe('stripUrlCredentials in text', () => {
     it('removes credentials from an include directive line', () => {
         const line = '@include "https://user:pass@example.org/filter.txt" /ignoreTrustLevel';
@@ -157,11 +202,18 @@ describe('sanitizeUrl', () => {
     });
 
     it('keeps a url with a scheme and a colon in the path', () => {
-        // The scheme-less fallback must not rewrite a real URL whose path
-        // contains `name:value@`. The sanitized value is logged and put into
-        // the error, so it must name the URL that was requested.
+        // `stripKnownUrlCredentials()` rewrites a `name:value@` path segment,
+        // so the scheme guard must skip it for a real URL. The sanitized value
+        // is logged and put into the error, so it must name the URL that was
+        // requested.
         expect(sanitizeUrl('https://example.org/2024:12@v/f.txt'))
             .toBe('https://example.org/2024:12@v/f.txt');
+    });
+
+    it('keeps credentials in a url path unchanged', () => {
+        const url = 'https://example.org/dir/user:pass@example.net/missing.txt';
+
+        expect(sanitizeUrl(url)).toBe(url);
     });
 
     it('keeps a url with a scheme and a colon in the query', () => {
@@ -182,6 +234,30 @@ describe('sanitizeUrl', () => {
 
     it('removes a scheme-less password with leading whitespace from a known URL', () => {
         expect(sanitizeUrl('user: pa ss@example.org/f.txt')).toBe('example.org/f.txt');
+    });
+
+    it('removes a scheme-less password that starts with whitespace', () => {
+        expect(sanitizeUrl('user: pass@example.org/f.txt')).toBe('example.org/f.txt');
+    });
+
+    it.each([
+        {
+            scheme: 'ftp',
+            url: 'ftp:user:pass@example.org/filter.txt',
+            expected: 'ftp:example.org/filter.txt',
+        },
+        {
+            scheme: 'ws',
+            url: 'ws:user:pass@example.org/filter.txt',
+            expected: 'ws:example.org/filter.txt',
+        },
+        {
+            scheme: 'wss',
+            url: 'wss:user:pass@example.org/filter.txt',
+            expected: 'wss:example.org/filter.txt',
+        },
+    ])('removes credentials from a $scheme URL without slashes', ({ url, expected }) => {
+        expect(sanitizeUrl(url)).toBe(expected);
     });
 
     it.each([

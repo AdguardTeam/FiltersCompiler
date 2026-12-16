@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Updated [@adguard/filters-downloader] to v4.0.0.
+- Updated [@adguard/filters-downloader] to v4.1.0. `sanitizeUrl()` now uses
+  the package's `stripKnownUrlCredentials()` for the known-URL fallback.
 - Scheme-less `!#include` targets with a `userinfo@host` shape now fail with
   a redacted error.
 - **Breaking:** `engines.node` is now

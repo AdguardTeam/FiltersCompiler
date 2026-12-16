@@ -1,6 +1,10 @@
 import { createRequire } from 'module';
 
-import { redactErrorCredentials, stripUrlCredentials } from '@adguard/filters-downloader';
+import {
+    redactErrorCredentials,
+    stripKnownUrlCredentials,
+    stripUrlCredentials,
+} from '@adguard/filters-downloader';
 
 import { logger } from './log';
 
@@ -74,11 +78,11 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
  * Matches a URL that starts with a scheme and a slash or a backslash, for
  * example `https://`, `https:/`, or `https:\`.
  *
- * The known-URL pass in {@link sanitizeUrl} handles a value such as
- * `user:pass@example.org`, which has a colon but no slash after it. A real URL
- * can contain a `name:value@` segment in its path, so the pass must not run on
- * it: the sanitized value is logged and put into the error, and it must name
- * the URL that was requested.
+ * The `stripKnownUrlCredentials()` call in {@link sanitizeUrl} handles a value
+ * such as `user:pass@example.org`, which has a colon but no slash after it. A
+ * real URL can contain a `name:value@` segment in its path, so the call must
+ * not run on it: the sanitized value is logged and put into the error, and it
+ * must name the URL that was requested.
  */
 const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 
@@ -89,8 +93,8 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
  * and a malformed password, for example
  * `admin:2024#Se/cret@example.org/filter.txt`. A known download source can
  * also have a password that starts with whitespace, which the text pass
- * intentionally leaves unchanged; the dependency's known-URL pass redacts
- * that form.
+ * intentionally leaves unchanged; `stripKnownUrlCredentials()` redacts that
+ * form.
  *
  * @param url URL that may contain a username and a password.
  *
@@ -108,14 +112,14 @@ export const sanitizeUrl = (url: string): string => {
     }
 
     if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // A value with a scheme can contain `name:value@` in a path, and the
-        // known-URL pass rewrites such a path segment. The sanitized value is
-        // logged and put into the error, so it must name the URL that was
-        // requested.
+        // A value with a scheme can contain `name:value@` in a path, and
+        // `stripKnownUrlCredentials()` rewrites such a path segment. The
+        // sanitized value is logged and put into the error, so it must name
+        // the URL that was requested.
         return sanitizedUrl;
     }
 
-    return redactErrorCredentials(url, url) as string;
+    return stripKnownUrlCredentials(url);
 };
 
 /**
