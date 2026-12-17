@@ -196,6 +196,11 @@ describe('sanitizeUrl', () => {
         expect(sanitizeUrl('C:\\filters\\user@example.txt')).toBe('C:\\filters\\user@example.txt');
     });
 
+    it('removes credentials from a UNC path', () => {
+        expect(sanitizeUrl('\\\\server\\share\\user:pass@example.org\\f.txt'))
+            .toBe('\\\\server\\share\\example.org\\f.txt');
+    });
+
     it('removes credentials from a url with a scheme', () => {
         expect(sanitizeUrl('https://user:pass@example.org/filter.txt'))
             .toBe('https://example.org/filter.txt');

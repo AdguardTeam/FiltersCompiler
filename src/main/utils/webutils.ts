@@ -85,7 +85,7 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
  * not run on it: the sanitized value is logged and put into the error, and it
  * must name the URL that was requested.
  */
-const SCHEME_WITH_SLASHES_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]+:[\\/]|[/\\]{2})/i;
+const SCHEME_WITH_SLASHES_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]+:[\\/]|\/\/)/i;
 
 /**
  * Removes the userinfo component from a URL, including a URL without a scheme.
