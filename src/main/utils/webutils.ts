@@ -113,6 +113,42 @@ const isUrlWithAuthority = (value: string): boolean => {
 };
 
 /**
+ * Matches quote and punctuation characters that an error message can put
+ * around a URL token.
+ */
+const LEADING_URL_TOKEN_DECORATION_REGEXP = /^["'([{<]+/;
+const TRAILING_URL_TOKEN_DECORATION_REGEXP = /["')\]}>.,;:!?]+$/;
+
+/**
+ * Checks whether a whitespace-separated token from text is a URL with an
+ * authority component, including a URL inside quotes or punctuation.
+ *
+ * @param token Token from text.
+ *
+ * @returns `true` if the token is a URL with an authority component.
+ */
+const isUrlToken = (token: string): boolean => isUrlWithAuthority(
+    token
+        .replace(LEADING_URL_TOKEN_DECORATION_REGEXP, '')
+        .replace(TRAILING_URL_TOKEN_DECORATION_REGEXP, ''),
+);
+
+/**
+ * Returns a placeholder prefix that is not present in the text.
+ *
+ * @param text Text that will receive URL placeholders.
+ *
+ * @returns Prefix that can mark a URL placeholder.
+ */
+const createUrlPlaceholderPrefix = (text: string): string => {
+    let prefix = '__filters_compiler_url_';
+    while (text.includes(prefix)) {
+        prefix += '_';
+    }
+    return prefix;
+};
+
+/**
  * Removes the userinfo component from a URL, including a URL without a scheme.
  *
  * The dependency's scheme-less mode handles ordinary values, a path prefix,
@@ -152,14 +188,56 @@ export const sanitizeUrl = (url: string): string => {
 /**
  * Removes credentials from URLs and scheme-less download sources in text.
  *
- * The dependency's scheme-less mode covers path prefixes and passwords with
- * whitespace.
+ * The scheme-aware pass removes credentials from real URLs and keeps
+ * `name:value@` path data in them. The dependency's scheme-less mode covers
+ * path prefixes and passwords with whitespace, but it can also rewrite path
+ * data of a URL with an authority component, such as
+ * `https:example.org/2024:12@v/f.txt`. The text pass therefore protects each
+ * URL token with a placeholder before the scheme-less pass and restores the
+ * token after.
  *
  * @param text Text that may contain URLs with credentials.
  *
  * @returns Text without credentials.
  */
-export const sanitizeText = (text: string): string => stripUrlCredentials(text, true);
+export const sanitizeText = (text: string): string => {
+    if (!text.includes('@')) {
+        return text;
+    }
+
+    const sanitizedText = stripUrlCredentials(text);
+
+    if (!sanitizedText.includes('@')) {
+        return sanitizedText;
+    }
+
+    const placeholderPrefix = createUrlPlaceholderPrefix(sanitizedText);
+    const urlTokens: string[] = [];
+
+    const textWithPlaceholders = sanitizedText.split(/(\s+)/).map((part) => {
+        if (part.trim() === '' || !isUrlToken(part)) {
+            return part;
+        }
+
+        // The slashes keep the dependency's scheme-less pass from scanning
+        // across the placeholder during its whitespace-password pass.
+        const placeholder = `/${placeholderPrefix}${urlTokens.length}__/`;
+        urlTokens.push(part);
+
+        return placeholder;
+    }).join('');
+
+    if (!textWithPlaceholders.includes('@')) {
+        return sanitizedText;
+    }
+
+    const strippedText = stripUrlCredentials(textWithPlaceholders, true);
+
+    return urlTokens.reduce(
+        (result, token, index) => result.replace(`/${placeholderPrefix}${index}__/`, token),
+        strippedText,
+    );
+};
 
 /**
  * Checks that a value is a plain object.

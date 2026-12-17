@@ -412,6 +412,29 @@ describe('sanitizeText', () => {
         expect(sanitizeText('Applying inclusion from: ./local.txt'))
             .toBe('Applying inclusion from: ./local.txt');
     });
+
+    it('keeps a scheme-without-slash url with a colon in the path', () => {
+        const text = 'Command failed: curl https:example.org/2024:12@v/f.txt';
+
+        expect(sanitizeText(text)).toBe(text);
+    });
+
+    it('removes credentials from a scheme-without-slash url and keeps path data', () => {
+        expect(sanitizeText('Command failed: curl https:user:pass@example.org/2024:12@v/f.txt'))
+            .toBe('Command failed: curl https:example.org/2024:12@v/f.txt');
+    });
+
+    it('keeps a protocol-relative url with a colon in the path', () => {
+        const text = 'Command failed: curl //example.org/2024:12@v/f.txt';
+
+        expect(sanitizeText(text)).toBe(text);
+    });
+
+    it('keeps a quoted scheme-without-slash url with a colon in the path', () => {
+        const text = "Failed to resolve the include directive '!#include \"https:example.org/2024:12@v/f.txt\"'";
+
+        expect(sanitizeText(text)).toBe(text);
+    });
 });
 
 describe('sanitizeError', () => {
