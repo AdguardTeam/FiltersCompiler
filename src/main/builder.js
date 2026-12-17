@@ -714,7 +714,17 @@ export const compile = async function (filterDir, filterName, templateContent, t
             );
 
             logger.info('Applying trust-level exclusions to inline template.txt rules...');
+            const excludedCount = excluded.length;
             inlineRules = exclude(inlineRules, trustLevelSettings, excluded, inlinePreviousLine);
+
+            if (isHint(inlinePreviousLine) && excluded.length > excludedCount) {
+                // The hint line before this inline rule is already in `result`.
+                // Drop it with the excluded rule so it does not modify the next
+                // kept line.
+                while (result.length > 0 && isHint(result[result.length - 1])) {
+                    result.pop();
+                }
+            }
 
             // 'for' loop is used in purpose instead of spread operator
             // to avoid 'Maximum call stack size exceeded' error on large number of rules

@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `!+` hint is now removed with its rule when a trust-level or filter
+  exclusion drops the rule, so the hint no longer modifies the next rule in
+  built filters.
 - Credential redaction now covers scheme-less passwords with multiple
   whitespace runs and leading whitespace in known download URLs.
 - Error sanitization now covers `AggregateError` entries, frozen errors, and

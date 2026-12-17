@@ -133,6 +133,8 @@ const isExcluded = (
 /**
  * Applies exclusion from an exclusions file.
  *
+ * A hint line that modifies an excluded rule is removed with the rule.
+ *
  * @param lines Lines to process.
  * @param exclusionsFile Path to the exclusions file.
  * @param excluded Collected excluded rules.
@@ -166,6 +168,11 @@ export const exclude = (
 
         if (exclusion) {
             if (isHint(hintLine)) {
+                // A hint modifies only the next rule, so remove the hint lines
+                // emitted for this rule together with the rule.
+                while (result.length > 0 && isHint(result[result.length - 1])) {
+                    result.pop();
+                }
                 result.push(`${RuleMasks.MASK_COMMENT} [excluded by ${exclusion}] ${line}`);
             }
         } else {
