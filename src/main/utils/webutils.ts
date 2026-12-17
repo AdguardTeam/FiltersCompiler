@@ -75,8 +75,9 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
 };
 
 /**
- * Matches a URL that starts with a scheme and a slash or a backslash, for
- * example `https://`, `https:/`, or `https:\`.
+ * Matches a URL that has a protocol-relative prefix or a scheme followed by a
+ * slash or a backslash, with optional leading whitespace. Examples are
+ * `https://`, `https:/`, `https:\`, and `//`.
  *
  * The `stripKnownUrlCredentials()` call in {@link sanitizeUrl} handles a value
  * such as `user:pass@example.org`, which has a colon but no slash after it. A
@@ -84,7 +85,7 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
  * not run on it: the sanitized value is logged and put into the error, and it
  * must name the URL that was requested.
  */
-const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
+const SCHEME_WITH_SLASHES_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]+:[\\/]|[/\\]{2})/i;
 
 /**
  * Removes the userinfo component from a URL, including a URL without a scheme.
@@ -105,17 +106,18 @@ export const sanitizeUrl = (url: string): string => {
         return url;
     }
 
+    if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
+        // A real URL can contain `name:value@` in a path, and a scheme-less
+        // pass or `stripKnownUrlCredentials()` rewrites such a path segment.
+        // The sanitized value is logged and put into the error, so it must
+        // name the URL that was requested. The default pass removes only the
+        // userinfo of the URL authority.
+        return stripUrlCredentials(url);
+    }
+
     const sanitizedUrl = stripUrlCredentials(url, true);
 
     if (sanitizedUrl !== url) {
-        return sanitizedUrl;
-    }
-
-    if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // A value with a scheme can contain `name:value@` in a path, and
-        // `stripKnownUrlCredentials()` rewrites such a path segment. The
-        // sanitized value is logged and put into the error, so it must name
-        // the URL that was requested.
         return sanitizedUrl;
     }
 

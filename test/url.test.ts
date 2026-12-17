@@ -210,6 +210,33 @@ describe('sanitizeUrl', () => {
             .toBe('https://example.org/2024:12@v/f.txt');
     });
 
+    it('keeps a url with a scheme and a colon in the path after leading whitespace', () => {
+        const url = ' https://example.org/2024:12@v/f.txt';
+
+        expect(sanitizeUrl(url)).toBe(url);
+    });
+
+    it('keeps a protocol-relative url with a colon in the path', () => {
+        const url = '//example.org/2024:12@v/f.txt';
+
+        expect(sanitizeUrl(url)).toBe(url);
+    });
+
+    it('removes credentials from a url with a scheme after leading whitespace', () => {
+        expect(sanitizeUrl(' https://user:pass@example.org/filter.txt'))
+            .toBe(' https://example.org/filter.txt');
+    });
+
+    it('removes credentials from a protocol-relative url', () => {
+        expect(sanitizeUrl('//user:pass@example.org/filter.txt'))
+            .toBe('//example.org/filter.txt');
+    });
+
+    it('removes credentials from a protocol-relative url and keeps path data', () => {
+        expect(sanitizeUrl('//user:pass@example.org/2024:12@v/f.txt'))
+            .toBe('//example.org/2024:12@v/f.txt');
+    });
+
     it('keeps credentials in a url path unchanged', () => {
         const url = 'https://example.org/dir/user:pass@example.net/missing.txt';
 
