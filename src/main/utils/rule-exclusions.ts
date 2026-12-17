@@ -19,6 +19,20 @@ const SLASH = '/';
 const DEFAULT_TRUST_LEVEL = 'low';
 
 /**
+ * Prefix of a comment that replaces an excluded rule in the compiled output.
+ */
+const EXCLUDED_RULE_COMMENT_PREFIX = `${RuleMasks.MASK_COMMENT} [excluded by `;
+
+/**
+ * Checks whether a compiled line is the comment that replaces an excluded rule.
+ *
+ * @param line Compiled filter line.
+ *
+ * @returns `true` if the line is an exclusion comment.
+ */
+export const isExcludedRuleComment = (line: string): boolean => line.startsWith(EXCLUDED_RULE_COMMENT_PREFIX);
+
+/**
  * Candidate directories for the trust-level exclusion files, relative to the
  * module directory. In the source tree the files are next to this module. In
  * the published bundle, `dist/index.js` is the module entry and Rollup copies
@@ -170,7 +184,7 @@ export const exclude = (
         if (exclusion) {
             if (isHint(hintLine)) {
                 result = dropTrailingHints(result);
-                result.push(`${RuleMasks.MASK_COMMENT} [excluded by ${exclusion}] ${line}`);
+                result.push(`${EXCLUDED_RULE_COMMENT_PREFIX}${exclusion}] ${line}`);
             }
         } else {
             result.push(line);

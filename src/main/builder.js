@@ -24,7 +24,7 @@ import {
 import { getFilterIdFromDirName } from './utils/utils';
 import { optimizeDomainBlockingRules } from './utils/builder-utils';
 import { getRemoteIncludeUrl, RemoteIncludeError, resolveIncludes } from './utils/include-resolver';
-import { exclude, getTrustLevelExclusionsFile } from './utils/rule-exclusions';
+import { exclude, getTrustLevelExclusionsFile, isExcludedRuleComment } from './utils/rule-exclusions';
 import { makeRevision } from './utils/revision';
 
 const TEMPLATE_FILE = 'template.txt';
@@ -718,8 +718,10 @@ export const compile = async function (filterDir, filterName, templateContent, t
             const excludedCountBefore = excluded.length;
             inlineRules = exclude(inlineRules, trustLevelSettings, excluded, inlinePreviousLine);
             const wasRuleExcluded = excluded.length > excludedCountBefore;
+            const firstLineExcluded = wasRuleExcluded
+                && (inlineRules.length === 0 || isExcludedRuleComment(inlineRules[0]));
 
-            if (wasRuleExcluded && isHint(inlinePreviousLine)) {
+            if (firstLineExcluded && isHint(inlinePreviousLine)) {
                 result = dropTrailingHints(result);
             }
 

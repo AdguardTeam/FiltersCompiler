@@ -6,8 +6,9 @@ import {
     expect,
 } from 'vitest';
 
+import { compile } from '../src/main/builder.js';
 import { exclude } from '../src/main/utils/rule-exclusions';
-import { withTempDir } from './utils/fixtures';
+import { createTempDir, withTempDir } from './utils/fixtures';
 
 const writeExclusions = (dir: string): string => {
     const exclusionsFile = path.join(dir, 'exclusions.txt');
@@ -72,4 +73,46 @@ describe('exclude', () => {
 
         expect(result).toEqual(['! [excluded by $replace] ||example.com^$replace=/a/b/']);
     }));
+});
+
+describe('compile with hints and excluded rules', () => {
+    const RULE = 'test.com#$#abort-on-property-read adsShown; json-prune ad vinfo';
+    const FIRST_CONVERTED_RULE = "test.com#%#//scriptlet('abp-abort-on-property-read', 'adsShown')";
+    const SECOND_CONVERTED_RULE = "test.com#%#//scriptlet('abp-json-prune', 'ad', 'vinfo')";
+
+    const compileWithExclusion = async (exclusion: string) => {
+        const dir = createTempDir('compile-hints-');
+
+        try {
+            const exclusionsFile = path.join(dir, 'exclusions.txt');
+            fs.writeFileSync(exclusionsFile, `${exclusion}\n`, 'utf8');
+            return await compile(
+                dir,
+                'Test filter',
+                `!+ PLATFORM(ios)\n${RULE}`,
+                exclusionsFile,
+            );
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    };
+
+    it('keeps the hint when only a later converted rule is excluded', async () => {
+        const result = await compileWithExclusion('abp-json-prune');
+
+        expect(result.lines).toEqual([
+            '!+ PLATFORM(ios)',
+            FIRST_CONVERTED_RULE,
+        ]);
+        expect(result.excluded).toContain(SECOND_CONVERTED_RULE);
+    });
+
+    it('drops the hint when the first converted rule is excluded', async () => {
+        const result = await compileWithExclusion('abp-abort-on-property-read');
+
+        expect(result.lines).toEqual([
+            `! [excluded by abp-abort-on-property-read] ${FIRST_CONVERTED_RULE}`,
+            SECOND_CONVERTED_RULE,
+        ]);
+    });
 });

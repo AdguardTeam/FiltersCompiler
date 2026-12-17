@@ -25,3 +25,18 @@ declare module '*/rule/rule-masks.js' {
 declare module '*/converter.js' {
     export function getCanonicalRuleTexts(rule: string): string[];
 }
+
+declare module '*/main/builder.js' {
+    export interface CompileResult {
+        lines: string[];
+        excluded: string[];
+        invalid: string[];
+    }
+
+    export function compile(
+        filterDir: string,
+        filterName: string,
+        templateContent: string,
+        trustLevelSettings: string,
+    ): Promise<CompileResult>;
+}
