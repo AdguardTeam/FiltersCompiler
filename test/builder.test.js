@@ -71,12 +71,14 @@ const loadFilterLines = async (platform, fileName) => {
  * @param {object} [options] Expected lines and output type.
  * @param {string[]} [options.presentLines] Lines that must be present.
  * @param {string[]} [options.absentLines] Lines that must be absent.
+ * @param {number} [options.lineCount] Exact number of lines in the output.
  * @param {boolean} [options.notOptimized] Whether all rules have a
  * NOT_OPTIMIZED hint.
  */
 const expectFilterOutput = (lines, {
     presentLines = [],
     absentLines = [],
+    lineCount,
     notOptimized = false,
 } = {}) => {
     presentLines.forEach((line) => {
@@ -85,6 +87,9 @@ const expectFilterOutput = (lines, {
     absentLines.forEach((line) => {
         expect(lines).not.toContain(line);
     });
+    if (lineCount !== undefined) {
+        expect(lines.length).toEqual(lineCount);
+    }
     if (notOptimized) {
         const notOptimizedHints = getHints(lines)
             .filter((line) => hasHint(line, NOT_OPTIMIZED_HINT));
@@ -266,6 +271,7 @@ describe('Test builder', async () => {
             it.each([
                 {
                     platform: 'mac',
+                    lineCount: 21,
                     presentLines: [
                         '||met.vgwort.de^$script',
                         '||0031.lookinews.com^$script',
@@ -283,6 +289,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'ios',
+                    lineCount: 22,
                     presentLines: [
                         '||0031.lookinews.com^',
                         '||0051.lookinews.com^',
@@ -300,6 +307,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'edge',
+                    lineCount: 35,
                     presentLines: [
                         '||0031.lookinews.com^',
                         '||0051.lookinews.com^',
@@ -318,9 +326,14 @@ describe('Test builder', async () => {
                     ],
                     notOptimized: true,
                 },
-            ])('filter 12.txt on $platform', async ({ platform, presentLines, notOptimized }) => {
+            ])('filter 12.txt on $platform', async ({
+                platform,
+                presentLines,
+                lineCount,
+                notOptimized,
+            }) => {
                 const lines = await loadFilterLines(platform, '12.txt');
-                expectFilterOutput(lines, { presentLines, notOptimized });
+                expectFilterOutput(lines, { presentLines, lineCount, notOptimized });
             });
         });
 
@@ -328,6 +341,7 @@ describe('Test builder', async () => {
             it.each([
                 {
                     platform: 'mac',
+                    lineCount: 17,
                     presentLines: [
                         'a155e09a56.reuters.tv$image',
                         'albany.townsquarenewsletters.com$image',
@@ -341,6 +355,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'ios',
+                    lineCount: 34,
                     presentLines: [
                         'a155e09a56.reuters.tv$image,script',
                         'albany.townsquarenewsletters.com$image,script',
@@ -355,6 +370,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'edge',
+                    lineCount: 25,
                     presentLines: [
                         'a155e09a56.reuters.tv$all',
                         'albany.townsquarenewsletters.com$all',
@@ -367,9 +383,14 @@ describe('Test builder', async () => {
                     ],
                     notOptimized: true,
                 },
-            ])('filter 10.txt on $platform', async ({ platform, presentLines, notOptimized }) => {
+            ])('filter 10.txt on $platform', async ({
+                platform,
+                presentLines,
+                lineCount,
+                notOptimized,
+            }) => {
                 const lines = await loadFilterLines(platform, '10.txt');
-                expectFilterOutput(lines, { presentLines, notOptimized });
+                expectFilterOutput(lines, { presentLines, lineCount, notOptimized });
             });
         });
 
@@ -378,6 +399,7 @@ describe('Test builder', async () => {
             expect(filterContent).toBeTruthy();
 
             const filterLines = filterContent.split(/\r?\n/);
+            expect(filterLines.length).toEqual(23);
 
             // Common include
             expect(filterLines.includes('! some common rules could be places here')).toBeTruthy();
@@ -411,6 +433,7 @@ describe('Test builder', async () => {
             it.each([
                 {
                     platform: 'test',
+                    lineCount: 56,
                     presentLines: [
                         '||adsnet.com/*/700x350.gif$domain=example.com',
                         'example.com##+js(set-constant, ads, false)',
@@ -439,6 +462,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'test2',
+                    lineCount: 59,
                     presentLines: [
                         "test.com#%#//scriptlet('abp-abort-on-property-read', 'adsShown')",
                         "example.com#@%#//scriptlet('abp-abort-on-property-write', 'adblock.check')",
@@ -463,6 +487,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'ios',
+                    lineCount: 45,
                     presentLines: [
                         '||example.com/images/*.mp4',
                         'test.com,mp4upload.com###overlay',
@@ -483,9 +508,14 @@ describe('Test builder', async () => {
                         '!+ NOT_CONVERT',
                     ],
                 },
-            ])('platforms/$platform', async ({ platform, presentLines, absentLines }) => {
+            ])('platforms/$platform', async ({
+                platform,
+                presentLines,
+                absentLines,
+                lineCount,
+            }) => {
                 const lines = await loadFilterLines(platform, '5.txt');
-                expectFilterOutput(lines, { presentLines, absentLines });
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 
@@ -583,6 +613,7 @@ describe('Test builder', async () => {
             it.each([
                 {
                     platform: 'test',
+                    lineCount: 51,
                     title: '! Title: AdGuard Base filter + EasyList',
                     presentLines: [
                         '![Adblock Plus 2.0]',
@@ -610,6 +641,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'hints',
+                    lineCount: 54,
                     presentLines: [
                         'test-common-rule.com',
                         'test-common-1-rule.com',
@@ -625,6 +657,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'ios',
+                    lineCount: 54,
                     presentLines: [
                         // expires value in set from the filters metadata
                         // if there is no 'expires' property in platform.json for the platform
@@ -649,6 +682,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'chromium-mv3',
+                    lineCount: 58,
                     presentLines: [
                         // expires value in set from the filters metadata
                         // if there is no 'expires' property in platform.json for the platform
@@ -677,6 +711,7 @@ describe('Test builder', async () => {
                 },
             ])('platforms/$platform', async ({
                 platform,
+                lineCount,
                 title,
                 presentLines,
                 absentLines,
@@ -685,7 +720,7 @@ describe('Test builder', async () => {
                 if (title) {
                     expect(lines[2]).toEqual(title);
                 }
-                expectFilterOutput(lines, { presentLines, absentLines });
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 
@@ -693,6 +728,7 @@ describe('Test builder', async () => {
             // directory 'test' is used for 'ext_ublock' platform;
             // see src/test/resources/platforms.json
             const filterLines = await loadFilterLines('test', '2_optimized.txt');
+            expect(filterLines.length).toEqual(35);
             expect(filterLines[2]).toEqual('! Title: AdGuard Base filter + EasyList (Optimized)');
 
             // $webrtc is deprecated
@@ -707,6 +743,7 @@ describe('Test builder', async () => {
 
         it('platform/test filters 2_without_easylist.txt', async () => {
             const filterLines = await loadFilterLines('test', '2_without_easylist.txt');
+            expect(filterLines.length).toEqual(28);
             expect(filterLines[2]).toEqual('! Title: AdGuard Base filter');
         });
 
@@ -810,6 +847,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
+                expect(filterLines.length).toEqual(15);
 
                 expect(filterLines.includes('if_mac_included_rule')).toBeTruthy();
             });
@@ -1020,6 +1058,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
+                expect(filterLines.length).toEqual(22);
                 expect(filterLines[2].startsWith('! Title:')).toBeTruthy();
                 expect(filterLines[2].endsWith('(Optimized)')).toBeFalsy();
 
@@ -1033,6 +1072,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
+                expect(filterLines.length).toEqual(12);
 
                 expect(filterLines[2].startsWith('! Title:')).toBeTruthy();
                 expect(filterLines[2].endsWith('(Optimized)')).toBeTruthy();
@@ -1044,6 +1084,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
+                expect(filterLines.length).toEqual(58);
                 expect(filterLines.includes('||example.com^$script,redirect=noopjs')).toBeTruthy();
                 expect(filterLines.includes('||example.com/banner$image,redirect=1x1-transparent.gif')).toBeTruthy();
                 expect(filterLines.includes("example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')"))
@@ -1055,6 +1096,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
+                expect(filterLines.length).toEqual(23);
                 expect(filterLines.includes('if_edge_chromium')).toBeTruthy();
             });
 
@@ -1063,6 +1105,7 @@ describe('Test builder', async () => {
                 expect(ifContent).toBeTruthy();
 
                 const ifLines = ifContent.split(/\r?\n/);
+                expect(ifLines.length).toEqual(24);
                 expect(ifLines.includes('ios_rule')).toBeTruthy();
                 expect(ifLines.includes('non_ios_rule')).toBeFalsy();
 
@@ -1070,6 +1113,7 @@ describe('Test builder', async () => {
                 expect(elseContent).toBeTruthy();
 
                 const elseLines = elseContent.split(/\r?\n/);
+                expect(elseLines.length).toEqual(25);
                 expect(elseLines.includes('ios_rule')).toBeFalsy();
                 expect(elseLines.includes('non_ios_rule')).toBeTruthy();
                 expect(elseLines.includes(
@@ -1082,6 +1126,7 @@ describe('Test builder', async () => {
                 expect(ifContent).toBeTruthy();
 
                 const ifLines = ifContent.split(/\r?\n/);
+                expect(ifLines.length).toEqual(23);
                 expect(ifLines.includes('chrome_mv3_specific_rule')).toBeTruthy();
                 expect(ifLines.includes('ios_rule')).toBeFalsy();
             });
@@ -1091,6 +1136,7 @@ describe('Test builder', async () => {
                 expect(ifContent).toBeTruthy();
 
                 const ifLines = ifContent.split(/\r?\n/);
+                expect(ifLines.length).toEqual(24);
                 expect(ifLines.includes('opera_mv3_specific_rule')).toBeTruthy();
                 expect(ifLines.includes('ios_rule')).toBeFalsy();
             });
@@ -1100,6 +1146,7 @@ describe('Test builder', async () => {
                 expect(ifContent).toBeTruthy();
 
                 const ifLines = ifContent.split(/\r?\n/);
+                expect(ifLines.length).toEqual(24);
                 expect(ifLines.includes('edge_mv3_specific_rule')).toBeTruthy();
                 expect(ifLines.includes('ios_rule')).toBeFalsy();
             });
@@ -1109,6 +1156,7 @@ describe('Test builder', async () => {
                 expect(ifContent).toBeTruthy();
 
                 const ifLines = ifContent.split(/\r?\n/);
+                expect(ifLines.length).toEqual(23);
                 expect(ifLines.includes('app_cli_specific_rule')).toBeTruthy();
                 expect(ifLines.includes('if_not_ublock')).toBeTruthy();
                 expect(ifLines.includes('ios_rule')).toBeFalsy();
@@ -1340,6 +1388,7 @@ describe('Test builder', async () => {
             it.each([
                 {
                     platform: 'mac',
+                    lineCount: 19,
                     presentLines: [
                         // rules from included file:
                         'example.com#$#.additional { color: red; }',
@@ -1362,6 +1411,7 @@ describe('Test builder', async () => {
                 },
                 {
                     platform: 'ios',
+                    lineCount: 16,
                     presentLines: [
                         // rules from template.txt
                         // allowed for low trust level:
@@ -1382,9 +1432,14 @@ describe('Test builder', async () => {
                         "example.com#%#//scriptlet('set-constant', 'template2', '2')",
                     ],
                 },
-            ])('platforms/$platform with filterId 11', async ({ platform, presentLines, absentLines }) => {
+            ])('platforms/$platform with filterId 11', async ({
+                platform,
+                presentLines,
+                absentLines,
+                lineCount,
+            }) => {
                 const lines = await loadFilterLines(platform, '11.txt');
-                expectFilterOutput(lines, { presentLines, absentLines });
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 
@@ -1393,6 +1448,7 @@ describe('Test builder', async () => {
             expect(filterContent).toBeTruthy();
 
             const filterLines = filterContent.split(/\r?\n/);
+            expect(filterLines.length).toEqual(18);
             // make sure that the needed filter has been built
             expect(filterLines.includes('! Title: Remove Diff-Path Original list')).toBeTruthy();
             expect(filterLines.includes('example.com##.original_filter_with_diff_path')).toBeTruthy();
