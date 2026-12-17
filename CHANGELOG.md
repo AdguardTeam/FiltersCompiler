@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- URLs with a scheme but no slashes after the colon now keep a `name:value@` path
+  segment in logs and error messages, for example
+  `https:example.org/2024:12@v/f.txt`.
 - Credential redaction now covers scheme-less passwords with multiple
   whitespace runs and leading whitespace in known download URLs.
 - Error sanitization now covers `AggregateError` entries, frozen errors, and

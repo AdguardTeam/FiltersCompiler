@@ -88,6 +88,31 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
 const SCHEME_WITH_SLASHES_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]+:[\\/]|\/\/)/i;
 
 /**
+ * Checks whether a value is a URL with an authority component.
+ *
+ * WHATWG URL parsing also accepts a special scheme without slashes, for
+ * example `https:example.org/path`. Such a value has a host, so it is a real
+ * URL even when `SCHEME_WITH_SLASHES_REGEXP` does not match it. A scheme-less
+ * credential form such as `user:pass@example.org` has no host, so it must keep
+ * the scheme-less pass.
+ *
+ * @param value Value to check.
+ *
+ * @returns `true` if the value is a URL with an authority component.
+ */
+const isUrlWithAuthority = (value: string): boolean => {
+    if (SCHEME_WITH_SLASHES_REGEXP.test(value)) {
+        return true;
+    }
+
+    try {
+        return new URL(value).host !== '';
+    } catch {
+        return false;
+    }
+};
+
+/**
  * Removes the userinfo component from a URL, including a URL without a scheme.
  *
  * The dependency's scheme-less mode handles ordinary values, a path prefix,
@@ -106,7 +131,7 @@ export const sanitizeUrl = (url: string): string => {
         return url;
     }
 
-    if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
+    if (isUrlWithAuthority(url)) {
         // A real URL can contain `name:value@` in a path, and a scheme-less
         // pass or `stripKnownUrlCredentials()` rewrites such a path segment.
         // The sanitized value is logged and put into the error, so it must
@@ -506,7 +531,7 @@ export const sanitizeError = (error: unknown, knownUrl?: string): unknown => {
  */
 const sanitizeDownloadError = (url: string, error: unknown): unknown => sanitizeError(
     error,
-    SCHEME_WITH_SLASHES_REGEXP.test(url) ? undefined : url,
+    isUrlWithAuthority(url) ? undefined : url,
 );
 
 /**

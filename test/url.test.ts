@@ -221,6 +221,17 @@ describe('sanitizeUrl', () => {
         expect(sanitizeUrl(url)).toBe(url);
     });
 
+    it('keeps a scheme-without-slash url with a colon in the path', () => {
+        const url = 'https:example.org/2024:12@v/f.txt';
+
+        expect(sanitizeUrl(url)).toBe(url);
+    });
+
+    it('removes credentials from a scheme-without-slash url and keeps path data', () => {
+        expect(sanitizeUrl('https:user:pass@example.org/2024:12@v/f.txt'))
+            .toBe('https:example.org/2024:12@v/f.txt');
+    });
+
     it('keeps a protocol-relative url with a colon in the path', () => {
         const url = '//example.org/2024:12@v/f.txt';
 
