@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { getCanonicalRuleTexts } from '../converter.js';
 import {
     RuleMasks,
+    dropTrailingHints,
     hasHint,
     isHint,
     NOT_CONVERT_HINT,
@@ -159,7 +160,7 @@ export const exclude = (
     const exclusions = splitLines(exclusionsContent);
 
     const exclusionsFileName = path.parse(exclusionsFile).base;
-    const result: string[] = [];
+    let result: string[] = [];
 
     lines.forEach((line, pos) => {
         const hintLine = pos > 0 ? lines[pos - 1] : previousLine;
@@ -168,11 +169,7 @@ export const exclude = (
 
         if (exclusion) {
             if (isHint(hintLine)) {
-                // A hint modifies only the next rule, so remove the hint lines
-                // emitted for this rule together with the rule.
-                while (result.length > 0 && isHint(result[result.length - 1])) {
-                    result.pop();
-                }
+                result = dropTrailingHints(result);
                 result.push(`${RuleMasks.MASK_COMMENT} [excluded by ${exclusion}] ${line}`);
             }
         } else {

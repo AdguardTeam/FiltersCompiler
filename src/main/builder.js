@@ -10,6 +10,7 @@ import { logger } from './utils/log';
 import { skipFilter, addFilter, create } from './utils/report';
 import {
     RuleMasks,
+    dropTrailingHints,
     hasHint,
     isHint,
     SPACE,
@@ -714,16 +715,12 @@ export const compile = async function (filterDir, filterName, templateContent, t
             );
 
             logger.info('Applying trust-level exclusions to inline template.txt rules...');
-            const excludedCount = excluded.length;
+            const excludedCountBefore = excluded.length;
             inlineRules = exclude(inlineRules, trustLevelSettings, excluded, inlinePreviousLine);
+            const wasRuleExcluded = excluded.length > excludedCountBefore;
 
-            if (isHint(inlinePreviousLine) && excluded.length > excludedCount) {
-                // The hint line before this inline rule is already in `result`.
-                // Drop it with the excluded rule so it does not modify the next
-                // kept line.
-                while (result.length > 0 && isHint(result[result.length - 1])) {
-                    result.pop();
-                }
+            if (wasRuleExcluded && isHint(inlinePreviousLine)) {
+                result = dropTrailingHints(result);
             }
 
             // 'for' loop is used in purpose instead of spread operator

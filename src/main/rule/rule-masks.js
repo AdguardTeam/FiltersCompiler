@@ -115,6 +115,22 @@ export const filterWithHints = (lines, shouldKeep) => {
 };
 
 /**
+ * Returns lines without trailing hint lines.
+ *
+ * @param {string[]} lines Lines to process.
+ *
+ * @returns {string[]} Lines without the hint lines at the end.
+ */
+export const dropTrailingHints = (lines) => {
+    let end = lines.length;
+    while (end > 0 && isHint(lines[end - 1])) {
+        end -= 1;
+    }
+
+    return lines.slice(0, end);
+};
+
+/**
  * Checks whether a hint line contains the specified hint.
  *
  * @param {string|null|undefined} hintLine Line which may start with the hint mask,
