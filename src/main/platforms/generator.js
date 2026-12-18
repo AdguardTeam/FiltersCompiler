@@ -1139,6 +1139,7 @@ const resolveDeferredIncludes = async (
             // failure keeps the same error message as a bulk resolution. Resolved
             // lines never contain an unresolved include, so the context is safe.
             const context = result.slice(-CONTEXT_LINES);
+            const previousLine = result.length > 0 ? result[result.length - 1] : null;
 
             // eslint-disable-next-line no-await-in-loop
             const resolved = await resolveIncludes(
@@ -1164,14 +1165,20 @@ const resolveDeferredIncludes = async (
             const optionedRules = await applyIncludeOptions(included, options, filterDir, excluded);
             const fixedRules = fixVersionComments(optionedRules);
 
-            let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid);
+            let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid, previousLine);
 
             if (!hasIgnoreTrustLevelOption(options)) {
                 includedRules = exclude(includedRules, trustLevelSettings, excluded);
             }
 
             includedRules = exclude(includedRules, excludeFilePath, excluded);
-            includedRules = validateAndFilterRules(includedRules, excluded, invalid, filterName);
+            includedRules = validateAndFilterRules(
+                includedRules,
+                excluded,
+                invalid,
+                filterName,
+                previousLine,
+            );
 
             // 'for' loop is used in purpose instead of spread operator
             // to avoid 'Maximum call stack size exceeded' error on large number of rules

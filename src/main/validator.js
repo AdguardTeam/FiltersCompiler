@@ -199,11 +199,19 @@ const validateCssContext = (input, contextName) => {
  * @param {string[]} excluded List of messages with validation results.
  * @param {string[]} invalid List of messages with validation errors.
  * @param {string} filterName Name of the filter.
+ * @param {string|null} [previousLine] Line preceding the first rule of `list`,
+ * so a hint on a separate line is honored for the first rule.
  *
  * @returns {string[]} List of valid rules.
  */
-// eslint-disable-next-line default-param-last
-export const validateAndFilterRules = (list, excluded, invalid = [], filterName) => {
+export const validateAndFilterRules = (
+    list,
+    excluded,
+    // eslint-disable-next-line default-param-last
+    invalid = [],
+    filterName,
+    previousLine = null,
+) => {
     if (!list) {
         return [];
     }
@@ -213,7 +221,7 @@ export const validateAndFilterRules = (list, excluded, invalid = [], filterName)
             return true;
         }
 
-        const previousRule = index > 0 ? array[index - 1] : null;
+        const previousRule = index > 0 ? array[index - 1] : previousLine;
         // Skip validation if "ruleText" is preceded by a hint that makes it
         // intentionally non-standard.
         if (hasHint(previousRule, NOT_VALIDATE_HINT)) {

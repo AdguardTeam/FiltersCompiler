@@ -122,12 +122,12 @@ function compile(
 Compiles the filter lists in `path` and writes the results to
 `platformsPath`.
 
-- `platformsPath` — platform output directory. When `null`, the build writes
-  only `filter.txt` and filter metadata. Platform conditions are not
-  evaluated, and conditional `!#include` directives in `@include` bodies are
-  resolved eagerly during compilation. With a path, per-platform conditions
-  are evaluated and deferred conditional includes are resolved for each
-  active platform.
+- `platformsPath` — platform output directory. When `null`, the build skips
+  platform output and writes `filter.txt`, `diff.txt`, and `revision.json` for
+  each filter. Platform conditions are not evaluated, and conditional
+  `!#include` directives directly inside `@include` bodies are resolved eagerly
+  during compilation. With a path, per-platform conditions are evaluated and
+  deferred conditional includes are resolved for each active platform.
 - `includedFilterIds` — compile only the filter IDs listed here (empty array
   compiles all filters).
 - `excludedFilterIds` — exclude the filter IDs listed here.
