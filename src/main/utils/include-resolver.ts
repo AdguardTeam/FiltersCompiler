@@ -70,6 +70,11 @@ export interface DeferredIncludeMetadata {
      * Options of the parent `@include` directive.
      */
     options: DeferredIncludeOption[];
+
+    /**
+     * Hint line directly before the directive inside the included body.
+     */
+    previousLine?: string;
 }
 
 /**
@@ -202,6 +207,10 @@ export const parseDeferredIncludeMarker = (line: string): DeferredIncludeMetadat
         const metadata = parsed as DeferredIncludeMetadata;
 
         if (!metadata.options.every(isDeferredIncludeOption)) {
+            return null;
+        }
+
+        if (metadata.previousLine !== undefined && typeof metadata.previousLine !== 'string') {
             return null;
         }
 

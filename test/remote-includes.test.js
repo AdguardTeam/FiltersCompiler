@@ -1039,6 +1039,9 @@ describe('remote !#include in a filter template', () => {
         expect(parseDeferredIncludeMarker(
             '! [FiltersCompilerDeferredInclude] {"origin":".","remoteOrigin":"no","options":[]}',
         )).toBeNull();
+        expect(parseDeferredIncludeMarker(
+            '! [FiltersCompilerDeferredInclude] {"origin":".","remoteOrigin":false,"options":[],"previousLine":1}',
+        )).toBeNull();
         expect(parseDeferredIncludeMarker('! [FiltersCompilerDeferredInclude] not-json')).toBeNull();
         expect(parseDeferredIncludeMarker('! ordinary comment')).toBeNull();
     });
@@ -1739,6 +1742,130 @@ describe('remote !#include in a filter template', () => {
         ).split(/\r?\n/);
 
         expect(platformLines).toContain(INVALID_SELECTOR_RULE);
+    });
+
+    it('does not apply a hint before @include to a deferred included rule', async () => {
+        createFilter('! Title: Remote Include Test\n!+ NOT_CONVERT\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), UBO_HTML_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain(CONVERTED_HTML_RULE);
+        expect(platformLines).not.toContain(UBO_HTML_RULE);
+    });
+
+    it('does not apply a hint before !#if to a deferred included rule', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!+ NOT_CONVERT',
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), UBO_HTML_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain(CONVERTED_HTML_RULE);
+        expect(platformLines).not.toContain(UBO_HTML_RULE);
+    });
+
+    it('keeps the body hint when /notOptimized applies to a deferred include', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /notOptimized\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!+ NOT_CONVERT',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), UBO_HTML_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain(UBO_HTML_RULE);
+        expect(platformLines).not.toContain(CONVERTED_HTML_RULE);
+    });
+
+    it('excludes a canonical rule form from a deferred NOT_CONVERT include', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!+ NOT_CONVERT',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), UBO_HTML_RULE);
+        fs.writeFileSync(path.join(filterDir, 'exclude.txt'), CONVERTED_HTML_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).not.toContain(UBO_HTML_RULE);
+        expect(platformLines).not.toContain(CONVERTED_HTML_RULE);
     });
 
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {

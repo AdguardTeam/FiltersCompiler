@@ -127,7 +127,10 @@ Compiles the filter lists in `path` and writes the results to
   each filter. Platform conditions are not evaluated, and conditional
   `!#include` directives directly inside `@include` bodies are resolved eagerly
   during compilation. With a path, per-platform conditions are evaluated and
-  deferred conditional includes are resolved for each active platform.
+  deferred conditional includes are resolved for each active platform. When the
+  `@include` URL or a nested `!#include` target contains credentials,
+  conditional includes are resolved eagerly during compilation even with a
+  platform path.
 - `includedFilterIds` — compile only the filter IDs listed here (empty array
   compiles all filters).
 - `excludedFilterIds` — exclude the filter IDs listed here.

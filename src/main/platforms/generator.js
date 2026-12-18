@@ -1139,7 +1139,7 @@ const resolveDeferredIncludes = async (
             // failure keeps the same error message as a bulk resolution. Resolved
             // lines never contain an unresolved include, so the context is safe.
             const context = result.slice(-CONTEXT_LINES);
-            const previousLine = result.length > 0 ? result[result.length - 1] : null;
+            const previousLine = metadata?.previousLine ?? null;
 
             // eslint-disable-next-line no-await-in-loop
             const resolved = await resolveIncludes(
@@ -1168,10 +1168,10 @@ const resolveDeferredIncludes = async (
             let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid, previousLine);
 
             if (!hasIgnoreTrustLevelOption(options)) {
-                includedRules = exclude(includedRules, trustLevelSettings, excluded);
+                includedRules = exclude(includedRules, trustLevelSettings, excluded, previousLine);
             }
 
-            includedRules = exclude(includedRules, excludeFilePath, excluded);
+            includedRules = exclude(includedRules, excludeFilePath, excluded, previousLine);
             includedRules = validateAndFilterRules(
                 includedRules,
                 excluded,

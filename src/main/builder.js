@@ -8,7 +8,7 @@ import { validateAndFilterRules, checkAffinityDirectives } from './validator';
 import { init, generate } from './platforms/generator';
 import { logger } from './utils/log';
 import { skipFilter, addFilter, create } from './utils/report';
-import { RuleMasks } from './rule/rule-masks';
+import { RuleMasks, isHint } from './rule/rule-masks';
 import { fixVersionComments, removeAdblockVersion } from './utils/workaround';
 import {
     downloadFile, sanitizeError, sanitizeText, sanitizeUrl,
@@ -353,12 +353,20 @@ const addDeferredIncludeMarkers = function (
     const origin = remoteOrigin
         ? originUrl
         : path.relative(filterDir, originUrl).split(path.sep).join('/');
-    const marker = createDeferredIncludeMarker({ origin, remoteOrigin, options });
     const result = [];
 
-    // eslint-disable-next-line no-restricted-syntax
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+
         if (isIncludeDirective(line)) {
+            const previous = i > 0 ? lines[i - 1] : undefined;
+            const previousLine = isHint(previous) ? previous : undefined;
+            const marker = createDeferredIncludeMarker({
+                origin,
+                remoteOrigin,
+                options,
+                previousLine,
+            });
             result.push(marker);
         }
 
@@ -488,17 +496,19 @@ export const include = async (filterDir, directiveLine, excluded, deferToGenerat
 
         // The deferred directive keeps the origin and the options of its
         // `@include` body. The generator applies both after the platform
-        // conditions. When optimization is present, all options and the
-        // compile transformations run over the whole body after deferred
-        // includes resolve, so a rule cannot be redundant with a rule that
-        // only arrives from a deferred include.
+        // conditions. When optimization or hint-producing options are present,
+        // all options and compile transformations run over the whole body after
+        // deferred includes resolve, so rules keep their neighbors across the
+        // deferred boundary.
         const hasDeferredIncludes = includedLines.some((line) => isIncludeDirective(line));
-        const hasOptimizeOption = options.some(({ name }) => name === OPTIMIZE_DOMAIN_BLOCKING_RULES);
-        const useOptimizeGroup = deferToGenerator && hasDeferredIncludes && hasOptimizeOption;
-        deferProcessing = useOptimizeGroup;
-        const compileOptions = useOptimizeGroup ? [] : options;
-        const groupOptions = useOptimizeGroup ? options : undefined;
-        const markerOptions = useOptimizeGroup ? [] : compileOptions;
+        const hasGroupOption = options.some(({ name }) => (
+            name === OPTIMIZE_DOMAIN_BLOCKING_RULES || name === NOT_OPTIMIZED_OPTION
+        ));
+        const useDeferredGroup = deferToGenerator && hasDeferredIncludes && hasGroupOption;
+        deferProcessing = useDeferredGroup;
+        const compileOptions = useDeferredGroup ? [] : options;
+        const groupOptions = useDeferredGroup ? options : undefined;
+        const markerOptions = useDeferredGroup ? [] : compileOptions;
 
         if (deferToGenerator) {
             includedLines = addDeferredIncludeMarkers(
@@ -514,7 +524,7 @@ export const include = async (filterDir, directiveLine, excluded, deferToGenerat
 
         shouldIgnoreTrustLevel = ignoreTrustLevel;
 
-        if (!useOptimizeGroup) {
+        if (!useDeferredGroup) {
             includedLines = fixVersionComments(includedLines);
         }
     } else {
@@ -774,9 +784,6 @@ export const compile = async function (
                     result.push(includedRules[i]);
                 }
                 previousLine = line.trim();
-                if (trimmedLine.startsWith(CONDITION_END_DIRECTIVE)) {
-                    conditionDepth = Math.max(0, conditionDepth - 1);
-                }
                 continue;
             }
 
