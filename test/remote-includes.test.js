@@ -1634,6 +1634,51 @@ describe('remote !#include in a filter template', () => {
         expect(secondPlatform.split(/\r?\n/)).toContain(REMOTE_RULE);
     });
 
+    it('writes complete filter-only output for grouped deferred includes', async () => {
+        createFilter(
+            '! Title: Remote Include Test\n'
+            + '@include "body.txt" /optimizeDomainBlockingRules /addModifiers="script"\n',
+        );
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '||example.com^',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), '||sub.example.com^');
+
+        await build(filtersDir, null, null, null, {}, null, null);
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        const filterLines = filterContent.split(/\r?\n/);
+
+        expect(filterContent).not.toContain('FiltersCompilerDeferredInclude');
+        expect(filterContent).not.toContain('!#include');
+        expect(filterLines).toContain('||example.com^$script');
+        expect(filterLines).not.toContain('||sub.example.com^$script');
+    });
+
+    it('writes complete filter-only output for deferred conditional includes', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), REMOTE_RULE);
+
+        await build(filtersDir, null, null, null, {}, null, null);
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        const filterLines = filterContent.split(/\r?\n/);
+
+        expect(filterContent).not.toContain('FiltersCompilerDeferredInclude');
+        expect(filterContent).not.toContain('!#include');
+        expect(filterLines).toContain(REMOTE_RULE);
+    });
+
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {
         createConditionalFilter(MISSING_INCLUDE_PATH);
         platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));

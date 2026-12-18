@@ -389,11 +389,13 @@ const addDeferredIncludeMarkers = function (
  * @param {string} filterDir Filter directory.
  * @param {string} directiveLine The include line containing the URL or file path and optional options.
  * @param {Array<string>} excluded An array of strings representing excluded content.
+ * @param {boolean} [deferToGenerator] Leave deferred includes and grouped
+ * processing for the platform generator.
  *
  * @returns {Promise<ParsedIncludeResult>} Parsed include data.
  * @throws {Error} Throws an error if there is an issue handling the include operation.
  */
-export const include = async (filterDir, directiveLine, excluded) => {
+export const include = async (filterDir, directiveLine, excluded, deferToGenerator = true) => {
     let includedLines = [];
     let shouldIgnoreTrustLevel = false;
     let deferProcessing = false;
@@ -460,10 +462,23 @@ export const include = async (filterDir, directiveLine, excluded) => {
         const canDeferConditionalIncludes = !originHasCredentials
             && !includedLines.some((line) => isIncludeDirective(line) && hasIncludeCredentials(line));
 
+        let deferConditionalIncludes;
+        if (!deferToGenerator) {
+            if (!canDeferConditionalIncludes) {
+                deferConditionalIncludes = false;
+            } else if (externalInclude) {
+                deferConditionalIncludes = true;
+            } else {
+                deferConditionalIncludes = undefined;
+            }
+        } else {
+            deferConditionalIncludes = canDeferConditionalIncludes;
+        }
+
         try {
             includedLines = await resolveIncludes(includedLines, originUrl, undefined, {
                 remoteOrigin: externalInclude,
-                deferConditionalIncludes: canDeferConditionalIncludes,
+                deferConditionalIncludes,
             });
         } catch (e) {
             // Keep unknown scheme-less credentials out of upstream and local
@@ -488,20 +503,22 @@ export const include = async (filterDir, directiveLine, excluded) => {
         // only arrives from a deferred include.
         const hasDeferredIncludes = includedLines.some((line) => isIncludeDirective(line));
         const hasOptimizeOption = options.some(({ name }) => name === OPTIMIZE_DOMAIN_BLOCKING_RULES);
-        const useOptimizeGroup = hasDeferredIncludes && hasOptimizeOption;
+        const useOptimizeGroup = deferToGenerator && hasDeferredIncludes && hasOptimizeOption;
         deferProcessing = useOptimizeGroup;
         const compileOptions = useOptimizeGroup ? [] : options;
         const groupOptions = useOptimizeGroup ? options : undefined;
         const markerOptions = useOptimizeGroup ? [] : compileOptions;
 
-        includedLines = addDeferredIncludeMarkers(
-            includedLines,
-            originUrl,
-            externalInclude,
-            markerOptions,
-            filterDir,
-            groupOptions,
-        );
+        if (deferToGenerator) {
+            includedLines = addDeferredIncludeMarkers(
+                includedLines,
+                originUrl,
+                externalInclude,
+                markerOptions,
+                filterDir,
+                groupOptions,
+            );
+        }
         includedLines = await applyIncludeOptions(includedLines, compileOptions, filterDir, excluded);
 
         shouldIgnoreTrustLevel = ignoreTrustLevel;
@@ -716,10 +733,17 @@ const processLinesOutsideDeferredGroups = function (lines, transform) {
  * @param filterName Filter name.
  * @param templateContent Content of template.txt file.
  * @param trustLevelSettings Trust level settings for the filter.
+ * @param {boolean} [deferToGenerator] Leave deferred includes for the platform generator.
  *
  * @returns {Promise<CompileResult>} Promise which resolves to compiled data for the filter.
  */
-export const compile = async function (filterDir, filterName, templateContent, trustLevelSettings) {
+export const compile = async function (
+    filterDir,
+    filterName,
+    templateContent,
+    trustLevelSettings,
+    deferToGenerator = true,
+) {
     let result = [];
     const excluded = [];
 
@@ -740,7 +764,7 @@ export const compile = async function (filterDir, filterName, templateContent, t
 
         if (trimmedLine.startsWith(INCLUDE_DIRECTIVE)) {
             // eslint-disable-next-line no-await-in-loop
-            const includedData = await include(filterDir, trimmedLine, excluded);
+            const includedData = await include(filterDir, trimmedLine, excluded, deferToGenerator);
             const {
                 includedLines,
                 shouldIgnoreTrustLevel,
@@ -858,9 +882,16 @@ export const compile = async function (filterDir, filterName, templateContent, t
  * @param {Array<number>|null} [excludedFilterIds] - An array of filter IDs to exclude.
  * @param {boolean} [writeRevision] - Write the revision file. Set to `false` when
  * the generator computes the revision from the final platform output.
+ * @param {boolean} [deferToGenerator] - Leave deferred includes for the platform generator.
  * @returns {Promise<void>} A promise that resolves when all filters and its subdirectories have been processed.
  */
-const buildFilter = async function (filterDir, includedFilterIds, excludedFilterIds, writeRevision = true) {
+const buildFilter = async function (
+    filterDir,
+    includedFilterIds,
+    excludedFilterIds,
+    writeRevision = true,
+    deferToGenerator = true,
+) {
     const templateContent = readFile(path.join(filterDir, TEMPLATE_FILE));
     if (!templateContent) {
         throw new Error('Invalid template');
@@ -891,7 +922,13 @@ const buildFilter = async function (filterDir, includedFilterIds, excludedFilter
 
     const { name: filterName } = metadata;
     logger.info(`Compiling ${filterName}`);
-    const result = await compile(filterDir, filterName, templateContent, trustLevelSettings);
+    const result = await compile(
+        filterDir,
+        filterName,
+        templateContent,
+        trustLevelSettings,
+        deferToGenerator,
+    );
 
     if (!checkAffinityDirectives(result.lines)) {
         throw new Error(`Error validating !#safari_cb_affinity directive in filter ${filterId}`);
@@ -927,9 +964,16 @@ const buildFilter = async function (filterDir, includedFilterIds, excludedFilter
  * @param {Array<number>|null} [includedFilterIds] - An array of filter IDs to include.
  * @param {Array<number>|null} [excludedFilterIds] - An array of filter IDs to exclude.
  * @param {boolean} [writeRevision] - Write revision files during compilation.
+ * @param {boolean} [deferToGenerator] - Leave deferred includes for the platform generator.
  * @returns {Promise<void>} A promise that resolves when all filters and its subdirectories have been processed.
  */
-const parseDirectory = async function (filtersDir, includedFilterIds, excludedFilterIds, writeRevision = true) {
+const parseDirectory = async function (
+    filtersDir,
+    includedFilterIds,
+    excludedFilterIds,
+    writeRevision = true,
+    deferToGenerator = true,
+) {
     const items = fs.readdirSync(filtersDir)
         .sort((a, b) => getFilterIdFromDirName(a) - getFilterIdFromDirName(b));
 
@@ -941,11 +985,23 @@ const parseDirectory = async function (filtersDir, includedFilterIds, excludedFi
             if (fs.existsSync(template)) {
                 logger.info(`Building filter ${directory}...`);
                 // eslint-disable-next-line no-await-in-loop
-                await buildFilter(filterDir, includedFilterIds, excludedFilterIds, writeRevision);
+                await buildFilter(
+                    filterDir,
+                    includedFilterIds,
+                    excludedFilterIds,
+                    writeRevision,
+                    deferToGenerator,
+                );
                 logger.info(`Filter ${directory} ok`);
             } else {
                 // eslint-disable-next-line no-await-in-loop
-                await parseDirectory(filterDir, includedFilterIds, excludedFilterIds, writeRevision);
+                await parseDirectory(
+                    filterDir,
+                    includedFilterIds,
+                    excludedFilterIds,
+                    writeRevision,
+                    deferToGenerator,
+                );
             }
         }
     }
@@ -981,7 +1037,13 @@ export const build = async (
     platformsConfigPatchLog.forEach((message) => logger.info(message));
     init(FILTER_FILE, METADATA_FILE, REVISION_FILE, platformsConfig, ADGUARD_FILTERS_SERVER_URL);
 
-    await parseDirectory(filtersDir, includedFilterIds, excludedFilterIds, !platformsPath);
+    await parseDirectory(
+        filtersDir,
+        includedFilterIds,
+        excludedFilterIds,
+        !platformsPath,
+        Boolean(platformsPath),
+    );
 
     logger.info('Generating platforms');
     await generate(filtersDir, platformsPath, includedFilterIds, excludedFilterIds);
