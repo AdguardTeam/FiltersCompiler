@@ -14,8 +14,13 @@ import {
     downloadFile, sanitizeError, sanitizeText, sanitizeUrl,
 } from './utils/webutils';
 import { getFilterIdFromDirName } from './utils/utils';
-import { stripDeferredIncludeMarkers } from './utils/deferred-include-marker';
 import {
+    isDeferredIncludeMetadataMarker,
+    stripDeferredIncludeMarkers,
+} from './utils/deferred-include-marker';
+import {
+    createDeferredIncludeGroupEndMarker,
+    createDeferredIncludeGroupStartMarker,
     createDeferredIncludeMarker,
     getRemoteIncludeUrl,
     isIncludeDirective,
@@ -335,7 +340,14 @@ const hasIncludeCredentials = function (line) {
  *
  * @returns Lines with marker comments before deferred include directives.
  */
-const addDeferredIncludeMarkers = function (lines, originUrl, remoteOrigin, options, filterDir) {
+const addDeferredIncludeMarkers = function (
+    lines,
+    originUrl,
+    remoteOrigin,
+    options,
+    filterDir,
+    groupOptions,
+) {
     const origin = remoteOrigin
         ? originUrl
         : path.relative(filterDir, originUrl).split(path.sep).join('/');
@@ -349,6 +361,14 @@ const addDeferredIncludeMarkers = function (lines, originUrl, remoteOrigin, opti
         }
 
         result.push(line);
+    }
+
+    if (groupOptions !== undefined) {
+        return [
+            createDeferredIncludeGroupStartMarker(groupOptions),
+            ...result,
+            createDeferredIncludeGroupEndMarker(),
+        ];
     }
 
     return result;
@@ -456,12 +476,27 @@ export const include = async (filterDir, directiveLine, excluded) => {
             throw new Error(stripUrlCredentials(`Trust level ignoring option is not supported for external includes: ${directiveLine}`));
         }
 
-        includedLines = await applyIncludeOptions(includedLines, options, filterDir, excluded);
-
         // The deferred directive keeps the origin and the options of its
         // `@include` body. The generator applies both after the platform
-        // conditions.
-        includedLines = addDeferredIncludeMarkers(includedLines, originUrl, externalInclude, options, filterDir);
+        // conditions. When optimization is present, options from it onward
+        // run over the whole body after deferred includes resolve, so a rule
+        // cannot be redundant with a rule that only arrives from a deferred
+        // include.
+        const hasDeferredIncludes = includedLines.some((line) => isIncludeDirective(line));
+        const optimizeIndex = options.findIndex(({ name }) => name === OPTIMIZE_DOMAIN_BLOCKING_RULES);
+        const useOptimizeGroup = hasDeferredIncludes && optimizeIndex >= 0;
+        const compileOptions = useOptimizeGroup ? options.slice(0, optimizeIndex) : options;
+        const groupOptions = useOptimizeGroup ? options.slice(optimizeIndex) : undefined;
+
+        includedLines = addDeferredIncludeMarkers(
+            includedLines,
+            originUrl,
+            externalInclude,
+            compileOptions,
+            filterDir,
+            groupOptions,
+        );
+        includedLines = await applyIncludeOptions(includedLines, compileOptions, filterDir, excluded);
 
         shouldIgnoreTrustLevel = ignoreTrustLevel;
 
@@ -702,7 +737,7 @@ export const compile = async function (filterDir, filterName, templateContent, t
         previousLine = line.trim();
     }
 
-    result = result.filter((line) => !isDiffPathHeaderTag(line));
+    result = result.filter((line) => isDeferredIncludeMetadataMarker(line) || !isDiffPathHeaderTag(line));
 
     const excludeFilePath = path.join(filterDir, EXCLUDE_FILE);
     result = exclude(result, excludeFilePath, excluded);

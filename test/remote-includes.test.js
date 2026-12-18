@@ -296,6 +296,12 @@ describe('remote !#include in a filter template', () => {
                 return;
             }
 
+            if (req.url === '/Diff-Path:/rules.txt') {
+                res.writeHead(200, { 'Content-Type': 'text/plain' });
+                res.end(rulesResponse);
+                return;
+            }
+
             if (req.url === '/processed.txt') {
                 res.writeHead(200, { 'Content-Type': 'text/plain' });
                 res.end([SCRIPTLET_RULE, UBO_SCRIPTLET_RULE, CSS_INJECTION_RULE, UBO_HTML_RULE].join('\n'));
@@ -1377,6 +1383,91 @@ describe('remote !#include in a filter template', () => {
         expect(platformLines).not.toContain('! Version: 11.9090.19.19');
         expect(platformLines).not.toContain('[Adblock Plus 2.0]');
         expect(platformLines).toContain('||example.com^');
+    });
+
+    it('keeps a deferred directive when /exclude matches its target', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /exclude="nested-exclude.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), REMOTE_RULE);
+        fs.writeFileSync(path.join(filterDir, 'nested-exclude.txt'), 'nested.txt');
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+    });
+
+    it('optimizes the parent body and a deferred include together', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /optimizeDomainBlockingRules\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '||example.com^',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), '||sub.example.com^');
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain('||example.com^');
+        expect(platformLines).not.toContain('||sub.example.com^');
+    });
+
+    it('preserves a deferred marker whose origin contains Diff-Path:', async () => {
+        downloadFile.mockResolvedValue([
+            '!#if adguard_ext_safari',
+            '!#include rules.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/Diff-Path:/parent.txt"\n`);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+
+        expect(filterContent).toContain('Diff-Path:');
+        expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+        expect(requestedPaths).toContain('/Diff-Path:/rules.txt');
     });
 
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {

@@ -5,6 +5,12 @@
 export const DEFERRED_INCLUDE_MARKER = '! [FiltersCompilerDeferredInclude] ';
 
 /**
+ * Prefix of the internal comments that delimit the content of an `@include`
+ * body whose optimization runs after its deferred includes are resolved.
+ */
+export const DEFERRED_INCLUDE_GROUP_MARKER = '! [FiltersCompilerDeferredIncludeGroup] ';
+
+/**
  * Checks if a line is a deferred include metadata marker.
  *
  * @param line Line to check.
@@ -16,6 +22,28 @@ export const isDeferredIncludeMarker = (line: string): boolean => {
 };
 
 /**
+ * Checks if a line is a deferred include group marker.
+ *
+ * @param line Line to check.
+ *
+ * @returns `true` if the trimmed line starts with the group marker prefix.
+ */
+export const isDeferredIncludeGroupMarker = (line: string): boolean => {
+    return line.trim().startsWith(DEFERRED_INCLUDE_GROUP_MARKER);
+};
+
+/**
+ * Checks if a line is any deferred include metadata marker.
+ *
+ * @param line Line to check.
+ *
+ * @returns `true` if the line is a deferred include or group marker.
+ */
+export const isDeferredIncludeMetadataMarker = (line: string): boolean => {
+    return isDeferredIncludeMarker(line) || isDeferredIncludeGroupMarker(line);
+};
+
+/**
  * Removes deferred include metadata marker lines from content.
  *
  * @param lines Lines to process.
@@ -23,5 +51,5 @@ export const isDeferredIncludeMarker = (line: string): boolean => {
  * @returns Lines without marker lines.
  */
 export const stripDeferredIncludeMarkers = (lines: string[]): string[] => {
-    return lines.filter((line) => !isDeferredIncludeMarker(line));
+    return lines.filter((line) => !isDeferredIncludeMetadataMarker(line));
 };

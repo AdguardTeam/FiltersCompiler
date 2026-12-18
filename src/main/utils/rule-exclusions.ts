@@ -11,7 +11,10 @@ import {
     SPACE,
 } from '../rule/rule-masks.js';
 import { logger } from './log';
-import { isDeferredIncludeMarker } from './deferred-include-marker';
+import {
+    isDeferredIncludeGroupMarker,
+    isDeferredIncludeMarker,
+} from './deferred-include-marker';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -159,13 +162,27 @@ export const exclude = (
 
     const exclusionsFileName = path.parse(exclusionsFile).base;
     const result: string[] = [];
+    let preserveNextLine = false;
 
     lines.forEach((line, pos) => {
         // Deferred include metadata is compiler state. A filter exclusion must
         // not remove it, even when the pattern matches the body origin or an
         // option value.
+        if (isDeferredIncludeGroupMarker(line)) {
+            result.push(line);
+            return;
+        }
+
         if (isDeferredIncludeMarker(line)) {
             result.push(line);
+            preserveNextLine = true;
+            return;
+        }
+
+        if (preserveNextLine) {
+            // Keep the deferred directive together with its marker.
+            result.push(line);
+            preserveNextLine = false;
             return;
         }
 

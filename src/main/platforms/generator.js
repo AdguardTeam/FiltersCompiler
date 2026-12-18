@@ -28,11 +28,13 @@ import { LEGACY_PLATFORMS, MAC_V1_PLATFORM, MAC_V2_PLATFORM } from '../platforms
 import { ENTITY_KINDS, KEY_PREFIXES, parseLocaleMessages } from '../utils/locale-messages';
 import { readJsonOrNull } from '../utils/read-json';
 import {
+    isDeferredIncludeGroupMarker,
     isDeferredIncludeMarker,
     stripDeferredIncludeMarkers,
 } from '../utils/deferred-include-marker';
 import {
     isIncludeDirective,
+    parseDeferredIncludeGroupMarker,
     parseDeferredIncludeMarker,
     resolveIncludes,
 } from '../utils/include-resolver';
@@ -1046,83 +1048,130 @@ const resolveDeferredIncludes = async (
     invalid,
     onIncluded,
 ) => {
-    const CONTEXT_LINES = 3;
-    const result = [];
-    let deferredMetadata = null;
+    async function resolveRules(ruleList) {
+        const CONTEXT_LINES = 3;
+        const result = [];
+        let deferredMetadata = null;
 
-    // eslint-disable-next-line no-restricted-syntax
-    for (const rule of rules) {
-        if (isDeferredIncludeMarker(rule)) {
-            // A malformed marker resets the metadata, so it cannot pass stale
-            // metadata to the next directive.
-            deferredMetadata = parseDeferredIncludeMarker(rule);
-            continue;
-        }
+        for (let index = 0; index < ruleList.length; index += 1) {
+            const rule = ruleList[index];
 
-        if (!isIncludeDirective(rule)) {
-            // A marker must directly precede its directive. Reset it, so a
-            // malformed input cannot apply one body's metadata to another line.
+            if (isDeferredIncludeGroupMarker(rule)) {
+                const groupMetadata = parseDeferredIncludeGroupMarker(rule);
+
+                if (!groupMetadata || groupMetadata.end) {
+                    continue;
+                }
+
+                const groupLines = [];
+                let depth = 1;
+                index += 1;
+
+                for (; index < ruleList.length; index += 1) {
+                    const groupRule = ruleList[index];
+
+                    if (isDeferredIncludeGroupMarker(groupRule)) {
+                        const innerMetadata = parseDeferredIncludeGroupMarker(groupRule);
+
+                        if (innerMetadata?.end) {
+                            depth -= 1;
+                            if (depth === 0) {
+                                break;
+                            }
+                        } else if (innerMetadata) {
+                            depth += 1;
+                        }
+                    }
+
+                    groupLines.push(groupRule);
+                }
+
+                // Resolve nested deferred includes before the group options.
+                // eslint-disable-next-line no-await-in-loop
+                let groupResult = await resolveRules(groupLines);
+                // eslint-disable-next-line no-await-in-loop
+                groupResult = await applyIncludeOptions(groupResult, groupMetadata.options, filterDir, excluded);
+
+                for (let i = 0; i < groupResult.length; i += 1) {
+                    result.push(groupResult[i]);
+                }
+                continue;
+            }
+
+            if (isDeferredIncludeMarker(rule)) {
+                // A malformed marker resets the metadata, so it cannot pass stale
+                // metadata to the next directive.
+                deferredMetadata = parseDeferredIncludeMarker(rule);
+                continue;
+            }
+
+            if (!isIncludeDirective(rule)) {
+                // A marker must directly precede its directive. Reset it, so a
+                // malformed input cannot apply one body's metadata to another line.
+                deferredMetadata = null;
+                result.push(rule);
+                continue;
+            }
+
+            const metadata = deferredMetadata;
             deferredMetadata = null;
-            result.push(rule);
-            continue;
+
+            let origin = filterDir;
+
+            if (metadata) {
+                origin = metadata.remoteOrigin
+                    ? metadata.origin
+                    : path.resolve(filterDir, metadata.origin);
+            }
+            const remoteOrigin = metadata?.remoteOrigin ?? false;
+            const options = metadata?.options ?? [];
+
+            // Resolve the directive with the previous lines as context, so a
+            // failure keeps the same error message as a bulk resolution. Resolved
+            // lines never contain an unresolved include, so the context is safe.
+            const context = result.slice(-CONTEXT_LINES);
+
+            // eslint-disable-next-line no-await-in-loop
+            const resolved = await resolveIncludes(
+                [...context, rule.trim()],
+                origin,
+                defines,
+                { remoteOrigin },
+            );
+            const included = removeAdblockVersion(
+                stripDeferredIncludeMarkers(resolved.slice(context.length)),
+            );
+
+            if (onIncluded) {
+                onIncluded(included);
+            }
+
+            // The options of the parent `@include` apply to the deferred rules
+            // before conversion, as they do in the compile stage.
+            // eslint-disable-next-line no-await-in-loop
+            const optionedRules = await applyIncludeOptions(included, options, filterDir, excluded);
+            const fixedRules = fixVersionComments(optionedRules);
+
+            let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid);
+
+            if (!hasIgnoreTrustLevelOption(options)) {
+                includedRules = exclude(includedRules, trustLevelSettings, excluded);
+            }
+
+            includedRules = exclude(includedRules, excludeFilePath, excluded);
+            includedRules = validateAndFilterRules(includedRules, excluded, invalid, filterName);
+
+            // 'for' loop is used in purpose instead of spread operator
+            // to avoid 'Maximum call stack size exceeded' error on large number of rules
+            for (let i = 0; i < includedRules.length; i += 1) {
+                result.push(includedRules[i]);
+            }
         }
 
-        const metadata = deferredMetadata;
-        deferredMetadata = null;
-
-        let origin = filterDir;
-
-        if (metadata) {
-            origin = metadata.remoteOrigin
-                ? metadata.origin
-                : path.resolve(filterDir, metadata.origin);
-        }
-        const remoteOrigin = metadata?.remoteOrigin ?? false;
-        const options = metadata?.options ?? [];
-
-        // Resolve the directive with the previous lines as context, so a
-        // failure keeps the same error message as a bulk resolution. Resolved
-        // lines never contain an unresolved include, so the context is safe.
-        const context = result.slice(-CONTEXT_LINES);
-
-        // eslint-disable-next-line no-await-in-loop
-        const resolved = await resolveIncludes(
-            [...context, rule.trim()],
-            origin,
-            defines,
-            { remoteOrigin },
-        );
-        const included = removeAdblockVersion(
-            stripDeferredIncludeMarkers(resolved.slice(context.length)),
-        );
-
-        if (onIncluded) {
-            onIncluded(included);
-        }
-
-        // The options of the parent `@include` apply to the deferred rules
-        // before conversion, as they do in the compile stage.
-        // eslint-disable-next-line no-await-in-loop
-        const optionedRules = await applyIncludeOptions(included, options, filterDir, excluded);
-        const fixedRules = fixVersionComments(optionedRules);
-
-        let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid);
-
-        if (!hasIgnoreTrustLevelOption(options)) {
-            includedRules = exclude(includedRules, trustLevelSettings, excluded);
-        }
-
-        includedRules = exclude(includedRules, excludeFilePath, excluded);
-        includedRules = validateAndFilterRules(includedRules, excluded, invalid, filterName);
-
-        // 'for' loop is used in purpose instead of spread operator
-        // to avoid 'Maximum call stack size exceeded' error on large number of rules
-        for (let i = 0; i < includedRules.length; i += 1) {
-            result.push(includedRules[i]);
-        }
+        return result;
     }
 
-    return result;
+    return resolveRules(rules);
 };
 
 /**

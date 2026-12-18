@@ -9,6 +9,7 @@ import {
     NOT_OPTIMIZED_HINT,
 } from '../rule/rule-masks.js';
 import { logger } from './log';
+import { isDeferredIncludeMetadataMarker } from './deferred-include-marker.js';
 import { exclude } from './rule-exclusions';
 import { optimizeDomainBlockingRules } from './builder-utils.js';
 
@@ -58,6 +59,7 @@ export const stripComments = (lines: string[]): string[] => {
         if (
             line.startsWith(RuleMasks.MASK_HINT)
             || line.startsWith(RuleMasks.MASK_DIRECTIVES)
+            || isDeferredIncludeMetadataMarker(line)
         ) {
             return true;
         }

@@ -4,7 +4,10 @@ import {
     type DefinedExpressions,
 } from '@adguard/filters-downloader';
 
-import { DEFERRED_INCLUDE_MARKER } from './deferred-include-marker';
+import {
+    DEFERRED_INCLUDE_GROUP_MARKER,
+    DEFERRED_INCLUDE_MARKER,
+} from './deferred-include-marker';
 
 /**
  * Preprocessor include directive prefix.
@@ -65,6 +68,21 @@ export interface DeferredIncludeMetadata {
 
     /**
      * Options of the parent `@include` directive.
+     */
+    options: DeferredIncludeOption[];
+}
+
+/**
+ * Metadata of a deferred include group.
+ */
+export interface DeferredIncludeGroupMetadata {
+    /**
+     * `true` for the group end marker.
+     */
+    end: boolean;
+
+    /**
+     * Options applied after the deferred includes in the group resolve.
      */
     options: DeferredIncludeOption[];
 }
@@ -182,6 +200,64 @@ export const parseDeferredIncludeMarker = (line: string): DeferredIncludeMetadat
         }
 
         const metadata = parsed as DeferredIncludeMetadata;
+
+        if (!metadata.options.every(isDeferredIncludeOption)) {
+            return null;
+        }
+
+        return metadata;
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Creates the group start marker for deferred include options.
+ *
+ * @param options Options applied after the deferred includes resolve.
+ *
+ * @returns Group start marker line.
+ */
+export const createDeferredIncludeGroupStartMarker = (options: DeferredIncludeOption[]): string => {
+    return `${DEFERRED_INCLUDE_GROUP_MARKER}${JSON.stringify({ end: false, options })}`;
+};
+
+/**
+ * Creates the group end marker.
+ *
+ * @returns Group end marker line.
+ */
+export const createDeferredIncludeGroupEndMarker = (): string => {
+    return `${DEFERRED_INCLUDE_GROUP_MARKER}${JSON.stringify({ end: true, options: [] })}`;
+};
+
+/**
+ * Reads deferred include group metadata from an internal comment.
+ *
+ * @param line Line to check.
+ *
+ * @returns Group metadata, or `null` if the line is not a valid group marker.
+ */
+export const parseDeferredIncludeGroupMarker = (line: string): DeferredIncludeGroupMetadata | null => {
+    const trimmedLine = line.trim();
+
+    if (!trimmedLine.startsWith(DEFERRED_INCLUDE_GROUP_MARKER)) {
+        return null;
+    }
+
+    try {
+        const parsed: unknown = JSON.parse(trimmedLine.substring(DEFERRED_INCLUDE_GROUP_MARKER.length));
+
+        if (
+            typeof parsed !== 'object'
+            || parsed === null
+            || typeof (parsed as DeferredIncludeGroupMetadata).end !== 'boolean'
+            || !Array.isArray((parsed as DeferredIncludeGroupMetadata).options)
+        ) {
+            return null;
+        }
+
+        const metadata = parsed as DeferredIncludeGroupMetadata;
 
         if (!metadata.options.every(isDeferredIncludeOption)) {
             return null;
