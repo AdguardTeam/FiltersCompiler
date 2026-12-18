@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `engines.node` is now
   `^22.23.5 || ^24.22.3 || >=26.13.1`. Node.js 24.22.1–24.22.2 and
   26.12.1–26.13.0 are no longer supported.
+- **Breaking:** `engines.pnpm` is now `>=12.26.0 <13`. pnpm 10 is no longer
+  supported.
 
 ### Deprecated
 

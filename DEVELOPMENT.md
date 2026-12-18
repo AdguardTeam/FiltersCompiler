@@ -45,7 +45,7 @@ running tests, and contributing code to the AdGuard Filters Compiler.
 | Tool                           | Version                                       | Notes                        |
 | ------------------------------ | --------------------------------------------- | ---------------------------- |
 | [Node.js](https://nodejs.org/) | 22.23.5+ (22.x), 24.22.3+ (24.x), or 26.13.1+ | Use [nvm] to manage versions |
-| [pnpm](https://pnpm.io/)       | >=10.33.4 and <11                             | Package manager              |
+| [pnpm](https://pnpm.io/)       | >=12.26.0 <13                                 | Package manager              |
 | [Git](https://git-scm.com/)    | Latest                                        | Version control              |
 
 > **Note**: Development is tested on macOS and Linux. Windows users should use
@@ -406,11 +406,11 @@ pnpm build-schemas
 
 ```bash
 # Recommended: install globally via npm
-npm install -g pnpm@10.33.4
+npm install -g pnpm@12.26.0
 
 # Alternative: use corepack (ships with Node.js)
 corepack enable
-corepack prepare pnpm@10.33.4 --activate
+corepack prepare pnpm@12.26.0 --activate
 ```
 
 > **Note**: With corepack, disable auto-pinning — otherwise corepack adds a

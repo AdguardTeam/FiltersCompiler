@@ -3,3 +3,8 @@
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
+
+# Explicit decisions for dependencies with lifecycle build scripts.
+allowBuilds:
+  esbuild: true
+  unrs-resolver: true
