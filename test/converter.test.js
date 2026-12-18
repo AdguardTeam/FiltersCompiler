@@ -170,6 +170,43 @@ describe('converter', () => {
         });
     });
 
+    describe('hint before a rule that converts to multiple rules', () => {
+        const rule = 'test.com#$#abort-on-property-read adsShown; json-prune ad vinfo';
+        const firstConverted = "test.com#%#//scriptlet('abp-abort-on-property-read', 'adsShown')";
+        const secondConverted = "test.com#%#//scriptlet('abp-json-prune', 'ad', 'vinfo')";
+
+        it('repeats an inline hint before every converted rule', () => {
+            const result = convertRulesToAdgSyntax([rule], [], [], '!+ PLATFORM(ios)');
+
+            expect(result).toEqual([
+                firstConverted,
+                '!+ PLATFORM(ios)',
+                secondConverted,
+            ]);
+        });
+
+        it('repeats a hint line from the rules list before every converted rule', () => {
+            const result = convertRulesToAdgSyntax(['!+ PLATFORM(ios)', rule]);
+
+            expect(result).toEqual([
+                '!+ PLATFORM(ios)',
+                firstConverted,
+                '!+ PLATFORM(ios)',
+                secondConverted,
+            ]);
+        });
+
+        it('normalizes a hint line without the separator space before later converted rules', () => {
+            const result = convertRulesToAdgSyntax([rule], [], [], '!+PLATFORM(ios)');
+
+            expect(result).toEqual([
+                firstConverted,
+                '!+ PLATFORM(ios)',
+                secondConverted,
+            ]);
+        });
+    });
+
     describe('getCanonicalRuleTexts', () => {
         it('returns an empty array and logs when the rule cannot be parsed', () => {
             expect(getCanonicalRuleTexts('example.com#%#//scriptlet(')).toEqual([]);

@@ -9,7 +9,13 @@ import {
 import { getErrorMessage } from '@adguard/logger';
 
 import { logger } from './utils/log';
-import { RuleMasks, hasHint, NOT_CONVERT_HINT } from './rule/rule-masks';
+import {
+    RuleMasks,
+    HINT_MASK,
+    hasHint,
+    isHint,
+    NOT_CONVERT_HINT,
+} from './rule/rule-masks';
 import {
     CORE_LIBS_PCRE2_QUANTIFIER_LIMIT,
     shouldKeepHtmlRuleWithOversizedLengths,
@@ -29,9 +35,20 @@ export const excludeRule = (rule, excluded, message) => {
 };
 
 /**
+ * Returns a canonical hint line, e.g. `!+PLATFORM(ios)` becomes `!+ PLATFORM(ios)`.
+ *
+ * @param {string} line Hint line.
+ *
+ * @returns {string} Canonical hint line.
+ */
+const normalizeHintLine = (line) => `${HINT_MASK}${line.substring(RuleMasks.MASK_HINT.length).trim()}`;
+
+/**
  * Converts rules to AdGuard syntax.
  *
- * Rules preceded by the `!+ NOT_CONVERT` hint are kept as-is.
+ * Rules preceded by the `!+ NOT_CONVERT` hint are kept as-is. When a hinted
+ * rule converts to several rules, the hint is repeated before each converted
+ * rule so that every consumer applies it to all of them.
  *
  * @param {string[]} rulesList Input rules.
  * @param {string[]} [excluded=[]] Rules to exclude.
@@ -84,7 +101,16 @@ export const convertRulesToAdgSyntax = (rulesList, excluded = [], invalidRules =
 
             const conversionResult = RuleConverter.convertToAdg(ruleNode);
             const convertedRules = conversionResult.result.map((r) => RuleGenerator.generate(r));
-            result.push(...convertedRules);
+
+            if (convertedRules.length > 1 && isHint(hintLine)) {
+                const hintLineText = normalizeHintLine(hintLine);
+                result.push(convertedRules[0]);
+                for (let j = 1; j < convertedRules.length; j += 1) {
+                    result.push(hintLineText, convertedRules[j]);
+                }
+            } else {
+                result.push(...convertedRules);
+            }
 
             if (conversionResult.isConverted) {
                 const messagePostfix = convertedRules.length > 1

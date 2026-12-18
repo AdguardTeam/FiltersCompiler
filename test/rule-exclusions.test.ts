@@ -103,6 +103,7 @@ describe('compile with hints and excluded rules', () => {
         expect(result.lines).toEqual([
             '!+ PLATFORM(ios)',
             FIRST_CONVERTED_RULE,
+            `! [excluded by abp-json-prune] ${SECOND_CONVERTED_RULE}`,
         ]);
         expect(result.excluded).toContain(SECOND_CONVERTED_RULE);
     });
@@ -112,6 +113,7 @@ describe('compile with hints and excluded rules', () => {
 
         expect(result.lines).toEqual([
             `! [excluded by abp-abort-on-property-read] ${FIRST_CONVERTED_RULE}`,
+            '!+ PLATFORM(ios)',
             SECOND_CONVERTED_RULE,
         ]);
     });
