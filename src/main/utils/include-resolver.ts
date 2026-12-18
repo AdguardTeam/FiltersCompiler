@@ -130,6 +130,28 @@ export const getRemoteIncludeUrl = (line: string): string | null => {
 export const isIncludeDirective = (line: string): boolean => line.trim().startsWith(INCLUDE_DIRECTIVE);
 
 /**
+ * Checks if a line is a deferred include metadata marker.
+ *
+ * @param line Line to check.
+ *
+ * @returns `true` if the trimmed line starts with the marker prefix.
+ */
+export const isDeferredIncludeMarker = (line: string): boolean => {
+    return line.trim().startsWith(DEFERRED_INCLUDE_MARKER);
+};
+
+/**
+ * Removes deferred include metadata marker lines from content.
+ *
+ * @param lines Lines to process.
+ *
+ * @returns Lines without marker lines.
+ */
+export const stripDeferredIncludeMarkers = (lines: string[]): string[] => {
+    return lines.filter((line) => !isDeferredIncludeMarker(line));
+};
+
+/**
  * Creates the internal comment that carries deferred include metadata.
  *
  * @param metadata Deferred include metadata.
@@ -138,6 +160,24 @@ export const isIncludeDirective = (line: string): boolean => line.trim().startsW
  */
 export const createDeferredIncludeMarker = (metadata: DeferredIncludeMetadata): string => {
     return `${DEFERRED_INCLUDE_MARKER}${JSON.stringify(metadata)}`;
+};
+
+/**
+ * Checks if a parsed value is a valid deferred include option.
+ *
+ * @param value Parsed value.
+ *
+ * @returns `true` if the value has a string name and a boolean or string value.
+ */
+const isDeferredIncludeOption = (value: unknown): value is DeferredIncludeOption => {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+
+    const option = value as Partial<DeferredIncludeOption>;
+
+    return typeof option.name === 'string'
+        && (typeof option.value === 'boolean' || typeof option.value === 'string');
 };
 
 /**
@@ -167,7 +207,13 @@ export const parseDeferredIncludeMarker = (line: string): DeferredIncludeMetadat
             return null;
         }
 
-        return parsed as DeferredIncludeMetadata;
+        const metadata = parsed as DeferredIncludeMetadata;
+
+        if (!metadata.options.every(isDeferredIncludeOption)) {
+            return null;
+        }
+
+        return metadata;
     } catch {
         return null;
     }
@@ -195,7 +241,8 @@ export interface ResolveIncludesOptions {
      * Leave any `!#include` inside a conditional block in place, both remote
      * and local, for a later resolution after the conditions are resolved. The
      * caller must set this flag for an `@include` body, so an inactive platform
-     * never fetches the target.
+     * never fetches the target. A `false` value turns off conditional deferral
+     * for remote includes too, so the caller can resolve them eagerly.
      */
     deferConditionalIncludes?: boolean;
 }
@@ -274,7 +321,8 @@ export const resolveIncludes = async (
         // not stop the build for platforms that never use the include.
         // See https://github.com/AdguardTeam/FiltersCompiler/issues/84.
         const shouldDefer = remoteUrl
-            ? Boolean(options?.deferRemoteIncludes) || conditionDepth > 0
+            ? options?.deferConditionalIncludes !== false
+                && (Boolean(options?.deferRemoteIncludes) || conditionDepth > 0)
             : Boolean(options?.deferConditionalIncludes) && conditionDepth > 0;
 
         if (shouldDefer) {

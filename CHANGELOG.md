@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A conditional `!#include` directly in a local or remote `@include` body is
   now resolved after the platform conditions. A platform without the condition
-  no longer downloads that nested include.
+  no longer downloads that nested include. Bodies whose origin or nested
+  target contains credentials still resolve eagerly to keep credentials out of
+  build files.
 - Credential redaction now covers scheme-less passwords with multiple
   whitespace runs and leading whitespace in known download URLs.
 - Error sanitization now covers `AggregateError` entries, frozen errors, and

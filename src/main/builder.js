@@ -20,6 +20,7 @@ import {
     isIncludeDirective,
     RemoteIncludeError,
     resolveIncludes,
+    stripDeferredIncludeMarkers,
 } from './utils/include-resolver';
 import {
     ADD_MODIFIERS_OPTION,
@@ -302,10 +303,9 @@ const getIncludeTarget = function (line) {
 /**
  * Checks if an include target can contain credentials.
  *
- * The downloader rejects a scheme-less userinfo target. That check is not
- * exported, so a body with such a target is resolved before the platform
- * conditions instead of deferred. The target then never reaches a build
- * artifact.
+ * The downloader rejects a scheme-less userinfo target. A body with such a
+ * target is resolved before the platform conditions instead of deferred, so
+ * the target never reaches a build artifact.
  *
  * @param {string} line Include directive line.
  *
@@ -318,11 +318,7 @@ const hasIncludeCredentials = function (line) {
         return false;
     }
 
-    if (stripUrlCredentials(target) !== target) {
-        return true;
-    }
-
-    return getRemoteIncludeUrl(line) === null && target.includes('@');
+    return stripUrlCredentials(target, true) !== target;
 };
 
 /**
@@ -404,7 +400,8 @@ export const include = async (filterDir, directiveLine, excluded) => {
     // one now fails too: a missing remote section is more likely a broken
     // source than an intentional empty list.
     if (included !== null && (!externalInclude || included.trim() !== '')) {
-        includedLines = splitLines(included);
+        // Included content is untrusted and must not forge deferred metadata.
+        includedLines = stripDeferredIncludeMarkers(splitLines(included));
 
         checkRedirects(includedLines, url);
 
@@ -433,7 +430,8 @@ export const include = async (filterDir, directiveLine, excluded) => {
 
         // A remote origin with credentials must resolve its nested includes
         // while the credentials are available. A marker in `filter.txt` would
-        // copy the userinfo into a build artifact.
+        // copy the userinfo into a build artifact. A credential-bearing target
+        // also disables deferral for local and remote conditional includes.
         const originHasCredentials = externalInclude && stripUrlCredentials(originUrl) !== originUrl;
         const canDeferConditionalIncludes = !originHasCredentials
             && !includedLines.some((line) => isIncludeDirective(line) && hasIncludeCredentials(line));
@@ -449,6 +447,8 @@ export const include = async (filterDir, directiveLine, excluded) => {
             throw sanitizeError(e);
         }
 
+        // Resolved nested content can also contain marker-like comments.
+        includedLines = stripDeferredIncludeMarkers(includedLines);
         includedLines = removeAdblockVersion(includedLines);
 
         if (ignoreTrustLevel && externalInclude) {
@@ -505,10 +505,14 @@ const getResolvedPreprocessorIncludes = async function (
     warnAboutDroppedPreprocessorIncludes(filterDir, lines);
 
     try {
-        return await resolveIncludes(lines, filterDir, undefined, {
+        const resolved = await resolveIncludes(lines, filterDir, undefined, {
             deferRemoteIncludes,
             deferConditionalIncludes,
         });
+
+        // Template-level resolution has no compiler markers of its own, so
+        // marker-like comments from nested content must not reach the generator.
+        return deferConditionalIncludes ? resolved : stripDeferredIncludeMarkers(resolved);
     } catch (e) {
         // remote includes must fail the build: an unresolved directive would be
         // dropped by the converter and never reach the generator
@@ -610,7 +614,7 @@ export const compile = async function (filterDir, filterName, templateContent, t
     // https://github.com/AdguardTeam/FiltersCompiler/issues/87
     const invalid = [];
 
-    const lines = splitLines(templateContent);
+    const lines = stripDeferredIncludeMarkers(splitLines(templateContent));
     let previousLine;
     let conditionDepth = 0;
     // eslint-disable-next-line no-restricted-syntax

@@ -26,9 +26,11 @@ import { LEGACY_PLATFORMS, MAC_V1_PLATFORM, MAC_V2_PLATFORM } from '../platforms
 import { ENTITY_KINDS, KEY_PREFIXES, parseLocaleMessages } from '../utils/locale-messages';
 import { readJsonOrNull } from '../utils/read-json';
 import {
+    isDeferredIncludeMarker,
     isIncludeDirective,
     parseDeferredIncludeMarker,
     resolveIncludes,
+    stripDeferredIncludeMarkers,
 } from '../utils/include-resolver';
 import {
     applyIncludeOptions,
@@ -1046,10 +1048,10 @@ const resolveDeferredIncludes = async (
 
     // eslint-disable-next-line no-restricted-syntax
     for (const rule of rules) {
-        const markerMetadata = parseDeferredIncludeMarker(rule);
-
-        if (markerMetadata) {
-            deferredMetadata = markerMetadata;
+        if (isDeferredIncludeMarker(rule)) {
+            // A malformed marker resets the metadata, so it cannot pass stale
+            // metadata to the next directive.
+            deferredMetadata = parseDeferredIncludeMarker(rule);
             continue;
         }
 
@@ -1086,7 +1088,7 @@ const resolveDeferredIncludes = async (
             defines,
             { remoteOrigin },
         );
-        const included = resolved.slice(context.length);
+        const included = stripDeferredIncludeMarkers(resolved.slice(context.length));
 
         if (onIncluded) {
             onIncluded(included);

@@ -84,6 +84,7 @@ and the platform configuration API (`platformsConfig`,
 │           ├── rule-exclusions.ts     # Trust-level rule exclusions shared by builder and generator
 │           ├── builder-utils.js       # Helper functions (domain optimization)
 │           ├── include-resolver.ts    # Preprocessor !#include resolution and deferred conditional includes
+│           ├── include-options.ts     # @include option handling shared by builder and generator
 │           ├── extended-css-validator.js  # CSS selector validation
 │           ├── concurrent.ts          # Bounded-concurrency task runner
 │           ├── revision.ts            # Revision hash and version maintenance
@@ -269,7 +270,7 @@ project's layers, from top to bottom:
 | --- | --- | --- |
 | Public API | Entry point, export surface | `src/index.js` |
 | Core Pipeline | Compilation orchestration, include resolution | `src/main/builder.js` |
-| Include Resolution | Local and remote `!#include` resolution, deferred conditional includes, and same-origin validation | `src/main/utils/include-resolver.ts` |
+| Include Resolution | Local and remote `!#include` resolution, deferred conditional includes, same-origin validation, and shared `@include` options | `src/main/utils/include-resolver.ts`, `src/main/utils/include-options.ts` |
 | Platform Generator | Platform-specific output, `!#if` resolution | `src/main/platforms/generator.js` |
 | Supporting Modules | Rule conversion, validation, optimization | `converter.js`, `validator.js`, `optimization.ts`, etc. |
 | Utilities | Logging, reporting, versioning, workarounds | `src/main/utils/*` |
@@ -289,7 +290,7 @@ converter.js  validator.js  optimization.ts  platforms/generator.js
 
 src/main/builder.js / platforms/generator.js
      ↓
-utils/include-resolver.ts
+utils/include-resolver.ts  utils/include-options.ts
 ```
 
 Lower layers may never import from higher layers. No layer may import from the

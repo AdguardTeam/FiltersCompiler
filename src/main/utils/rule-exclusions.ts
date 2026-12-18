@@ -11,6 +11,7 @@ import {
     SPACE,
 } from '../rule/rule-masks.js';
 import { logger } from './log';
+import { isDeferredIncludeMarker } from './include-resolver';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -160,6 +161,14 @@ export const exclude = (
     const result: string[] = [];
 
     lines.forEach((line, pos) => {
+        // Deferred include metadata is compiler state. A filter exclusion must
+        // not remove it, even when the pattern matches the body origin or an
+        // option value.
+        if (isDeferredIncludeMarker(line)) {
+            result.push(line);
+            return;
+        }
+
         const hintLine = pos > 0 ? lines[pos - 1] : previousLine;
         const canonicalLines = hasHint(hintLine, NOT_CONVERT_HINT) ? getCanonicalRuleTexts(line) : [];
         const exclusion = isExcluded(line, exclusions, excluded, exclusionsFileName, canonicalLines);
