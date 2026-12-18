@@ -30,7 +30,9 @@ const EXCLUDED_RULE_COMMENT_PREFIX = `${RuleMasks.MASK_COMMENT} [excluded by `;
  *
  * @returns `true` if the line is an exclusion comment.
  */
-export const isExcludedRuleComment = (line: string): boolean => line.startsWith(EXCLUDED_RULE_COMMENT_PREFIX);
+export const isExcludedRuleComment = (line: string | undefined): boolean => Boolean(
+    line?.startsWith(EXCLUDED_RULE_COMMENT_PREFIX),
+);
 
 /**
  * Candidate directories for the trust-level exclusion files, relative to the

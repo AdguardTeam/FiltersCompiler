@@ -718,13 +718,9 @@ export const compile = async function (filterDir, filterName, templateContent, t
             );
 
             logger.info('Applying trust-level exclusions to inline template.txt rules...');
-            const excludedCountBefore = excluded.length;
             inlineRules = exclude(inlineRules, trustLevelSettings, excluded, inlinePreviousLine);
-            const wasRuleExcluded = excluded.length > excludedCountBefore;
-            const firstLineExcluded = wasRuleExcluded
-                && (inlineRules.length === 0 || isExcludedRuleComment(inlineRules[0]));
 
-            if (firstLineExcluded && isHint(inlinePreviousLine)) {
+            if (isHint(inlinePreviousLine) && isExcludedRuleComment(inlineRules[0])) {
                 dropTrailingHints(result);
             }
 
