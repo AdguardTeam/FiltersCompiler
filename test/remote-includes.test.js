@@ -128,7 +128,7 @@ describe('remote !#include in an @include body', () => {
     it('resolves an absolute nested !#include with fetch', async () => {
         downloadFile.mockResolvedValue(`!#include ${remoteBaseUrl}/remote.txt`);
 
-        const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, []);
+        const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, [], true);
 
         expect(includedLines).toContain(REMOTE_RULE);
     });
@@ -148,7 +148,7 @@ describe('remote !#include in an @include body', () => {
             '!#endif',
         ].join('\n'));
 
-        const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, []);
+        const { includedLines } = await include(__dirname, `@include "${parentUrl}"`, [], true);
 
         const marker = includedLines.find((line) => line.startsWith('! [FiltersCompilerDeferredInclude] '));
 
@@ -506,7 +506,7 @@ describe('remote !#include in a filter template', () => {
         expect(platformContent).not.toContain(MISSING_INCLUDE_PATH);
     });
 
-    it('does not fetch a conditional remote !#include in an @include body at compile time', async () => {
+    it('resolves a conditional remote !#include in an @include body in filter-only and platform builds', async () => {
         createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
         fs.writeFileSync(path.join(filterDir, 'body.txt'), [
             '  !#if adguard_ext_safari',
@@ -518,9 +518,9 @@ describe('remote !#include in a filter template', () => {
         await build(filtersDir, null, null, null, {}, null, null);
 
         const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
-        expect(filterContent).toContain(`!#include ${remoteBaseUrl}/rules.txt`);
-        expect(filterContent.split(/\r?\n/)).not.toContain(REMOTE_RULE);
-        expect(requestedPaths).not.toContain('/rules.txt');
+        expect(filterContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+        expect(filterContent).not.toContain('!#include');
+        expect(requestedPaths).toContain('/rules.txt');
 
         platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
         await build(
@@ -537,10 +537,10 @@ describe('remote !#include in a filter template', () => {
         expect(platformContent.split(/\r?\n/)).toContain(REMOTE_RULE);
     });
 
-    it('does not fetch a conditional !#include in a remote @include body at compile time', async () => {
+    it('resolves a conditional !#include in a remote @include body in filter-only mode', async () => {
         downloadFile.mockResolvedValue([
             '!#if adguard_ext_safari',
-            `!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`,
+            `!#include ${remoteBaseUrl}/rules.txt`,
             '!#endif',
         ].join('\n'));
         createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/conditional-parent.txt"\n`);
@@ -548,8 +548,9 @@ describe('remote !#include in a filter template', () => {
         await build(filtersDir, null, null, null, {}, null, null);
 
         const filterContent = fs.readFileSync(path.join(filterDir, 'filter.txt'), 'utf8');
-        expect(filterContent).toContain(`!#include ${remoteBaseUrl}${MISSING_INCLUDE_PATH}`);
-        expect(requestedPaths).not.toContain(MISSING_INCLUDE_PATH);
+        expect(filterContent.split(/\r?\n/)).toContain(REMOTE_RULE);
+        expect(filterContent).not.toContain('!#include');
+        expect(requestedPaths).toContain('/rules.txt');
     });
 
     it('does not fetch a conditional remote !#include in an @include body for an inactive platform', async () => {

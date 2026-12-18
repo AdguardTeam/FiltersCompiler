@@ -42,7 +42,9 @@ export type CustomPlatformsConfig = PlatformsConfigPatch;
  * @param path Path to the filter lists directory.
  * @param logPath Path for the compilation log file (logging disabled if omitted).
  * @param reportFile Path for the compilation report file.
- * @param platformsPath Path for platform-specific output.
+ * @param platformsPath Path for platform-specific output, or `null` for a
+ * filter-only build. In a filter-only build platform conditions are not
+ * evaluated and conditional includes are resolved eagerly into `filter.txt`.
  * @param includedFilterIds Filter IDs to include; empty (default) processes all.
  * @param excludedFilterIds Filter IDs to exclude; empty (default) excludes none.
  * @param platformsConfigPatch Optional platform configuration patches.

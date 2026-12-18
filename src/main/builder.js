@@ -395,7 +395,7 @@ const addDeferredIncludeMarkers = function (
  * @returns {Promise<ParsedIncludeResult>} Parsed include data.
  * @throws {Error} Throws an error if there is an issue handling the include operation.
  */
-export const include = async (filterDir, directiveLine, excluded, deferToGenerator = true) => {
+export const include = async (filterDir, directiveLine, excluded, deferToGenerator = false) => {
     let includedLines = [];
     let shouldIgnoreTrustLevel = false;
     let deferProcessing = false;
@@ -462,18 +462,9 @@ export const include = async (filterDir, directiveLine, excluded, deferToGenerat
         const canDeferConditionalIncludes = !originHasCredentials
             && !includedLines.some((line) => isIncludeDirective(line) && hasIncludeCredentials(line));
 
-        let deferConditionalIncludes;
-        if (!deferToGenerator) {
-            if (!canDeferConditionalIncludes) {
-                deferConditionalIncludes = false;
-            } else if (externalInclude) {
-                deferConditionalIncludes = true;
-            } else {
-                deferConditionalIncludes = undefined;
-            }
-        } else {
-            deferConditionalIncludes = canDeferConditionalIncludes;
-        }
+        const deferConditionalIncludes = deferToGenerator
+            ? canDeferConditionalIncludes
+            : false;
 
         try {
             includedLines = await resolveIncludes(includedLines, originUrl, undefined, {
@@ -742,7 +733,7 @@ export const compile = async function (
     filterName,
     templateContent,
     trustLevelSettings,
-    deferToGenerator = true,
+    deferToGenerator = false,
 ) {
     let result = [];
     const excluded = [];
@@ -801,7 +792,7 @@ export const compile = async function (
                 invalid,
                 undefined,
                 undefined,
-                true,
+                deferToGenerator,
             );
 
             if (shouldIgnoreTrustLevel) {
@@ -890,7 +881,7 @@ const buildFilter = async function (
     includedFilterIds,
     excludedFilterIds,
     writeRevision = true,
-    deferToGenerator = true,
+    deferToGenerator = false,
 ) {
     const templateContent = readFile(path.join(filterDir, TEMPLATE_FILE));
     if (!templateContent) {
@@ -972,7 +963,7 @@ const parseDirectory = async function (
     includedFilterIds,
     excludedFilterIds,
     writeRevision = true,
-    deferToGenerator = true,
+    deferToGenerator = false,
 ) {
     const items = fs.readdirSync(filtersDir)
         .sort((a, b) => getFilterIdFromDirName(a) - getFilterIdFromDirName(b));

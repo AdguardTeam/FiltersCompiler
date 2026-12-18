@@ -30,10 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   segment in logs and error messages, for example
   `https:example.org/2024:12@v/f.txt`.
 - A conditional `!#include` directly in a local or remote `@include` body now
-  follows the platform conditions, so a platform without the condition no
-  longer downloads that nested include. Bodies whose origin or nested target
-  contains credentials are still downloaded for every platform, so credentials
-  never reach build files.
+  follows the platform conditions in platform builds, so a platform without
+  the condition no longer downloads that nested include, while filter-only
+  builds resolve it eagerly. Bodies whose origin or nested target contains
+  credentials are still downloaded for every platform, so credentials never
+  reach build files.
 - Credential redaction now covers scheme-less passwords with multiple
   whitespace runs and leading whitespace in known download URLs.
 - Error sanitization now covers `AggregateError` entries, frozen errors, and

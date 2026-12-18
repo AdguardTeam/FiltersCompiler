@@ -83,7 +83,7 @@ and the platform configuration API (`platformsConfig`,
 │           ├── report.js              # Compilation report builder
 │           ├── rule-exclusions.ts     # Trust-level rule exclusions shared by builder and generator
 │           ├── builder-utils.js       # Helper functions (domain optimization)
-│           ├── deferred-include-marker.ts  # Deferred include marker detection shared with rule exclusions
+│           ├── deferred-include-marker.ts  # Deferred include/group markers shared with rule exclusions
 │           ├── include-resolver.ts    # Preprocessor !#include resolution and deferred conditional includes
 │           ├── include-options.ts     # @include option handling shared by builder and generator
 │           ├── extended-css-validator.js  # CSS selector validation
@@ -271,8 +271,8 @@ project's layers, from top to bottom:
 | --- | --- | --- |
 | Public API | Entry point, export surface | `src/index.js` |
 | Core Pipeline | Compilation orchestration, include resolution | `src/main/builder.js` |
-| Include Resolution | Local and remote `!#include` resolution, deferred conditional includes, same-origin validation, and shared `@include` options | `src/main/utils/include-resolver.ts`, `src/main/utils/include-options.ts` |
-| Platform Generator | Platform-specific output, `!#if` resolution | `src/main/platforms/generator.js` |
+| Include Resolution | Local and remote `!#include` resolution, deferred include and group markers, same-origin validation, and shared `@include` options | `src/main/utils/include-resolver.ts`, `src/main/utils/deferred-include-marker.ts`, `src/main/utils/include-options.ts` |
+| Platform Generator | Platform-specific output, `!#if` resolution, and deferred include group option, exclusion, and validation processing | `src/main/platforms/generator.js` |
 | Supporting Modules | Rule conversion, validation, optimization | `converter.js`, `validator.js`, `optimization.ts`, etc. |
 | Utilities | Logging, reporting, versioning, workarounds | `src/main/utils/*` |
 <!-- markdownlint-enable MD060 -->
