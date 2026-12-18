@@ -697,9 +697,12 @@ export const compile = async function (filterDir, filterName, templateContent, t
             // A preprocessor directive is not a rule, and `!#include` expands to the rules of
             // another file, so a hint on the line before any `!#` directive (`!#include`,
             // `!#if`, `!#else`, `!#endif`, ...) must not apply to the lines it resolves to.
-            const inlinePreviousLine = trimmedLine.startsWith(RuleMasks.MASK_DIRECTIVES)
-                ? undefined
-                : previousLine;
+            const isDirective = trimmedLine.startsWith(RuleMasks.MASK_DIRECTIVES);
+            if (isDirective) {
+                result = dropTrailingHints(result);
+            }
+
+            const inlinePreviousLine = isDirective ? undefined : previousLine;
 
             let inlineRules = [trimmedLine];
 
