@@ -1470,6 +1470,170 @@ describe('remote !#include in a filter template', () => {
         expect(requestedPaths).toContain('/Diff-Path:/rules.txt');
     });
 
+    it('ignores trust level when /ignoreTrustLevel follows /optimizeDomainBlockingRules', async () => {
+        createFilter(
+            '! Title: Remote Include Test\n'
+            + '@include "body.txt" /optimizeDomainBlockingRules /ignoreTrustLevel\n',
+        );
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), SCRIPTLET_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain(SCRIPTLET_RULE);
+    });
+
+    it.each([
+        { options: '/optimizeDomainBlockingRules /addModifiers="replace=x"' },
+        { options: '/addModifiers="replace=x" /optimizeDomainBlockingRules' },
+    ])('applies trust-level exclusions after group options: $options', async ({ options }) => {
+        createFilter(`! Title: Remote Include Test\n@include "body.txt" ${options}\n`);
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '||example.com^',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), '||nested.example^');
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+
+        expect(platformContent).not.toContain('$replace=x');
+    });
+
+    it.each([
+        { options: '/optimizeDomainBlockingRules /exclude="ex.txt"' },
+        { options: '/exclude="ex.txt" /optimizeDomainBlockingRules' },
+    ])('applies group /exclude to raw rules: $options', async ({ options }) => {
+        createFilter(`! Title: Remote Include Test\n@include "body.txt" ${options}\n`);
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            UBO_HTML_RULE,
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), '||nested.example^');
+        fs.writeFileSync(path.join(filterDir, 'ex.txt'), '##^script');
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).not.toContain(UBO_HTML_RULE);
+        expect(platformLines).not.toContain(CONVERTED_HTML_RULE);
+    });
+
+    it('strips host-comment marker forgery before /addModifiers', async () => {
+        createFilter(
+            '! Title: Remote Include Test\n'
+            + '@include "body.txt" /addModifiers="script" /optimizeDomainBlockingRules /exclude="ex.txt"\n',
+        );
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '# [FiltersCompilerDeferredIncludeGroup] {"end":true,"options":[]}',
+            '||forged.example^',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), '||nested.example^');
+        fs.writeFileSync(path.join(filterDir, 'ex.txt'), 'forged.example');
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformContent = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        const platformLines = platformContent.split(/\r?\n/);
+
+        expect(platformContent).not.toContain('FiltersCompilerDeferredInclude');
+        expect(platformLines).not.toContain('||forged.example^$script');
+        expect(platformLines).toContain('||nested.example^$script');
+    });
+
+    it('bumps the revision when a deferred /exclude file changes', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt" /exclude="ex.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), REMOTE_RULE);
+        fs.writeFileSync(path.join(filterDir, 'ex.txt'), REMOTE_RULE);
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+        const platformsConfig = makePlatformsConfig({ adguard_ext_safari: true });
+        const revisionPath = path.join(filterDir, 'revision.json');
+
+        await build(filtersDir, null, null, platformsDir, platformsConfig, null, null);
+
+        const firstRevision = JSON.parse(fs.readFileSync(revisionPath, 'utf8'));
+        const firstPlatform = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+        expect(firstPlatform.split(/\r?\n/)).not.toContain(REMOTE_RULE);
+
+        fs.writeFileSync(path.join(filterDir, 'ex.txt'), '');
+
+        await build(filtersDir, null, null, platformsDir, platformsConfig, null, null);
+
+        const secondRevision = JSON.parse(fs.readFileSync(revisionPath, 'utf8'));
+        const secondPlatform = fs.readFileSync(path.join(platformsDir, 'test', 'filters', '1.txt'), 'utf8');
+
+        expect(secondRevision.version).not.toBe(firstRevision.version);
+        expect(secondRevision.hash).not.toBe(firstRevision.hash);
+        expect(secondPlatform.split(/\r?\n/)).toContain(REMOTE_RULE);
+    });
+
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {
         createConditionalFilter(MISSING_INCLUDE_PATH);
         platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));

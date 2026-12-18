@@ -15,6 +15,7 @@ import {
 } from './utils/webutils';
 import { getFilterIdFromDirName } from './utils/utils';
 import {
+    isDeferredIncludeGroupMarker,
     isDeferredIncludeMetadataMarker,
     stripDeferredIncludeMarkers,
 } from './utils/deferred-include-marker';
@@ -24,6 +25,7 @@ import {
     createDeferredIncludeMarker,
     getRemoteIncludeUrl,
     isIncludeDirective,
+    parseDeferredIncludeGroupMarker,
     RemoteIncludeError,
     resolveIncludes,
 } from './utils/include-resolver';
@@ -378,6 +380,7 @@ const addDeferredIncludeMarkers = function (
  * @typedef {object} ParsedIncludeResult
  * @property {string[]} includedLines Included rules.
  * @property {boolean} shouldIgnoreTrustLevel Indicates whether the metadata's trust level should be ignored.
+ * @property {boolean} deferProcessing Indicates whether the generator must process the deferred group.
  */
 
 /**
@@ -393,6 +396,7 @@ const addDeferredIncludeMarkers = function (
 export const include = async (filterDir, directiveLine, excluded) => {
     let includedLines = [];
     let shouldIgnoreTrustLevel = false;
+    let deferProcessing = false;
 
     const { url, options } = parseIncludeDirective(directiveLine);
 
@@ -478,21 +482,23 @@ export const include = async (filterDir, directiveLine, excluded) => {
 
         // The deferred directive keeps the origin and the options of its
         // `@include` body. The generator applies both after the platform
-        // conditions. When optimization is present, options from it onward
-        // run over the whole body after deferred includes resolve, so a rule
-        // cannot be redundant with a rule that only arrives from a deferred
-        // include.
+        // conditions. When optimization is present, all options and the
+        // compile transformations run over the whole body after deferred
+        // includes resolve, so a rule cannot be redundant with a rule that
+        // only arrives from a deferred include.
         const hasDeferredIncludes = includedLines.some((line) => isIncludeDirective(line));
-        const optimizeIndex = options.findIndex(({ name }) => name === OPTIMIZE_DOMAIN_BLOCKING_RULES);
-        const useOptimizeGroup = hasDeferredIncludes && optimizeIndex >= 0;
-        const compileOptions = useOptimizeGroup ? options.slice(0, optimizeIndex) : options;
-        const groupOptions = useOptimizeGroup ? options.slice(optimizeIndex) : undefined;
+        const hasOptimizeOption = options.some(({ name }) => name === OPTIMIZE_DOMAIN_BLOCKING_RULES);
+        const useOptimizeGroup = hasDeferredIncludes && hasOptimizeOption;
+        deferProcessing = useOptimizeGroup;
+        const compileOptions = useOptimizeGroup ? [] : options;
+        const groupOptions = useOptimizeGroup ? options : undefined;
+        const markerOptions = useOptimizeGroup ? [] : compileOptions;
 
         includedLines = addDeferredIncludeMarkers(
             includedLines,
             originUrl,
             externalInclude,
-            compileOptions,
+            markerOptions,
             filterDir,
             groupOptions,
         );
@@ -500,7 +506,9 @@ export const include = async (filterDir, directiveLine, excluded) => {
 
         shouldIgnoreTrustLevel = ignoreTrustLevel;
 
-        includedLines = fixVersionComments(includedLines);
+        if (!useOptimizeGroup) {
+            includedLines = fixVersionComments(includedLines);
+        }
     } else {
         throw new Error(`Error handling include from: ${sanitizeUrl(url)}`);
     }
@@ -510,6 +518,7 @@ export const include = async (filterDir, directiveLine, excluded) => {
     return {
         includedLines,
         shouldIgnoreTrustLevel,
+        deferProcessing,
     };
 };
 
@@ -625,6 +634,75 @@ const isDiffPathHeaderTag = (line) => {
 };
 
 /**
+ * Applies a transform to lines outside deferred include groups.
+ *
+ * Group content is raw content that the generator processes after the
+ * platform conditions, so compile-stage exclusion and validation must not
+ * touch it.
+ *
+ * @param {string[]} lines Lines to process.
+ * @param {(segment: string[]) => string[]} transform Transform for normal lines.
+ *
+ * @returns Lines with normal segments transformed and group lines unchanged.
+ */
+const processLinesOutsideDeferredGroups = function (lines, transform) {
+    const result = [];
+    let segment = [];
+    let inGroup = false;
+    let depth = 0;
+
+    const flushNormal = () => {
+        if (segment.length > 0) {
+            const transformed = transform(segment);
+            for (let i = 0; i < transformed.length; i += 1) {
+                result.push(transformed[i]);
+            }
+            segment = [];
+        }
+    };
+
+    // eslint-disable-next-line no-restricted-syntax
+    for (const line of lines) {
+        if (isDeferredIncludeGroupMarker(line)) {
+            const groupMetadata = parseDeferredIncludeGroupMarker(line);
+
+            if (!inGroup && groupMetadata && !groupMetadata.end) {
+                flushNormal();
+                inGroup = true;
+                depth = 1;
+                segment.push(line);
+                continue;
+            }
+
+            if (inGroup) {
+                segment.push(line);
+                if (groupMetadata?.end) {
+                    depth -= 1;
+                    if (depth === 0) {
+                        segment.forEach((groupLine) => result.push(groupLine));
+                        segment = [];
+                        inGroup = false;
+                    }
+                } else if (groupMetadata) {
+                    depth += 1;
+                }
+                continue;
+            }
+        }
+
+        segment.push(line);
+    }
+
+    if (inGroup) {
+        segment.forEach((line) => result.push(line));
+    } else {
+        flushNormal();
+    }
+
+    return result;
+};
+
+/**
  * @typedef {object} CompileResult
  * @property {string[]} lines Compiled rules.
  * @property {string[]} excluded Excluded rules.
@@ -662,11 +740,30 @@ export const compile = async function (filterDir, filterName, templateContent, t
 
         if (trimmedLine.startsWith(INCLUDE_DIRECTIVE)) {
             // eslint-disable-next-line no-await-in-loop
-            const { includedLines, shouldIgnoreTrustLevel } = await include(filterDir, trimmedLine, excluded);
+            const includedData = await include(filterDir, trimmedLine, excluded);
+            const {
+                includedLines,
+                shouldIgnoreTrustLevel,
+                deferProcessing,
+            } = includedData;
 
             let includedRules = [];
 
             includedLines.forEach((line) => includedRules.push(line.trim()));
+
+            if (deferProcessing) {
+                // A grouped include keeps raw lines and markers for the
+                // generator, which applies all options, conversion, exclusions,
+                // and validation once the deferred includes are resolved.
+                for (let i = 0; i < includedRules.length; i += 1) {
+                    result.push(includedRules[i]);
+                }
+                previousLine = line.trim();
+                if (trimmedLine.startsWith(CONDITION_END_DIRECTIVE)) {
+                    conditionDepth = Math.max(0, conditionDepth - 1);
+                }
+                continue;
+            }
 
             // An `@include` body can contain a conditional `!#include`. Keep it
             // for the generator to resolve after the per-platform conditions, so
@@ -740,9 +837,11 @@ export const compile = async function (filterDir, filterName, templateContent, t
     result = result.filter((line) => isDeferredIncludeMetadataMarker(line) || !isDiffPathHeaderTag(line));
 
     const excludeFilePath = path.join(filterDir, EXCLUDE_FILE);
-    result = exclude(result, excludeFilePath, excluded);
-
-    result = validateAndFilterRules(result, excluded, invalid, filterName);
+    result = processLinesOutsideDeferredGroups(result, (segment) => {
+        let processed = exclude(segment, excludeFilePath, excluded);
+        processed = validateAndFilterRules(processed, excluded, invalid, filterName);
+        return processed;
+    });
 
     return {
         lines: result,

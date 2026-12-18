@@ -51,5 +51,18 @@ export const isDeferredIncludeMetadataMarker = (line: string): boolean => {
  * @returns Lines without marker lines.
  */
 export const stripDeferredIncludeMarkers = (lines: string[]): string[] => {
-    return lines.filter((line) => !isDeferredIncludeMetadataMarker(line));
+    return lines.filter((line) => {
+        if (isDeferredIncludeMetadataMarker(line)) {
+            return false;
+        }
+
+        // `/addModifiers` turns a host-file `#` comment into a `!` comment.
+        // Remove marker-like lines in that form before options run too.
+        const trimmedLine = line.trim();
+        if (trimmedLine.startsWith('#')) {
+            return !isDeferredIncludeMetadataMarker(`!${trimmedLine.substring(1)}`);
+        }
+
+        return true;
+    });
 };

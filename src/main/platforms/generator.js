@@ -1033,8 +1033,6 @@ const appendExcludedLines = (filterDir, lines) => {
  * @param {string} excludeFilePath Path to the filter's own exclusions file.
  * @param {string[]} excluded Collected excluded rules.
  * @param {string[]} invalid Collected invalid rules.
- * @param {(included: string[]) => void} [onIncluded] Receives each resolved
- * include fragment, so the caller can include it in the revision hash.
  * @returns {Promise<string[]>} Rules with the deferred includes resolved and processed.
  */
 const resolveDeferredIncludes = async (
@@ -1046,9 +1044,8 @@ const resolveDeferredIncludes = async (
     excludeFilePath,
     excluded,
     invalid,
-    onIncluded,
 ) => {
-    async function resolveRules(ruleList) {
+    async function resolveRules(ruleList, rawMode = false) {
         const CONTEXT_LINES = 3;
         const result = [];
         let deferredMetadata = null;
@@ -1086,14 +1083,26 @@ const resolveDeferredIncludes = async (
                     groupLines.push(groupRule);
                 }
 
-                // Resolve nested deferred includes before the group options.
+                // Resolve nested deferred includes to raw lines, then apply
+                // all options, conversion, exclusions, and validation to the
+                // whole group in the eager order.
                 // eslint-disable-next-line no-await-in-loop
-                let groupResult = await resolveRules(groupLines);
+                let groupResult = await resolveRules(groupLines, true);
                 // eslint-disable-next-line no-await-in-loop
                 groupResult = await applyIncludeOptions(groupResult, groupMetadata.options, filterDir, excluded);
+                groupResult = fixVersionComments(groupResult);
 
-                for (let i = 0; i < groupResult.length; i += 1) {
-                    result.push(groupResult[i]);
+                let groupRules = convertRulesToAdgSyntax(groupResult, excluded, invalid);
+
+                if (!hasIgnoreTrustLevelOption(groupMetadata.options)) {
+                    groupRules = exclude(groupRules, trustLevelSettings, excluded);
+                }
+
+                groupRules = exclude(groupRules, excludeFilePath, excluded);
+                groupRules = validateAndFilterRules(groupRules, excluded, invalid, filterName);
+
+                for (let i = 0; i < groupRules.length; i += 1) {
+                    result.push(groupRules[i]);
                 }
                 continue;
             }
@@ -1142,8 +1151,11 @@ const resolveDeferredIncludes = async (
                 stripDeferredIncludeMarkers(resolved.slice(context.length)),
             );
 
-            if (onIncluded) {
-                onIncluded(included);
+            if (rawMode) {
+                for (let i = 0; i < included.length; i += 1) {
+                    result.push(included[i]);
+                }
+                continue;
             }
 
             // The options of the parent `@include` apply to the deferred rules
@@ -1175,15 +1187,22 @@ const resolveDeferredIncludes = async (
 };
 
 /**
- * Calculates the revision hash from the compiled filter and the deferred
- * include content.
+ * Calculates the revision hash from the compiled filter and the platform
+ * output content.
  *
  * @param {string[]} originalRules Lines of `filter.txt`.
- * @param {string[]} includedContent Resolved deferred include fragments.
+ * @param {Array<{config: object, rules: string[], optimizedRules: string[]}>} platformOutputs
+ * Platform output content.
  * @returns {string} Base64 MD5 hash.
  */
-const calculateRevisionHash = (originalRules, includedContent) => {
-    const content = [originalRules.join('\r\n'), ...includedContent].join('\n');
+const calculateRevisionHash = (originalRules, platformOutputs) => {
+    const platformContent = platformOutputs.map(({ config, rules, optimizedRules }) => [
+        config.platform,
+        config.path,
+        rules.join('\n'),
+        optimizedRules.join('\n'),
+    ].join('\n'));
+    const content = [originalRules.join('\r\n'), ...platformContent].join('\n');
 
     return Buffer.from(md5(content, { asString: true })).toString('base64').trim();
 };
@@ -1222,7 +1241,6 @@ const buildFilter = async (filterDir, platformsPath, includedFilterIds, excluded
 
     const excluded = [];
     const invalid = [];
-    const includedContent = [];
 
     // Collect the platform output before writing, so the revision hash covers
     // the content that the generator resolves after the conditions.
@@ -1255,7 +1273,6 @@ const buildFilter = async (filterDir, platformsPath, includedFilterIds, excluded
                 excludeFilePath,
                 excluded,
                 invalid,
-                (included) => includedContent.push(included.join('\n')),
             );
         } catch (e) {
             // The dependency error can carry a scheme-less credential form, so
@@ -1304,7 +1321,7 @@ const buildFilter = async (filterDir, platformsPath, includedFilterIds, excluded
     // hash does not change when a remote list changes. A disabled filter has
     // no fresh `filter.txt`, so keep its revision unchanged.
     if (!metadata.disabled) {
-        const hash = calculateRevisionHash(originalRules, includedContent);
+        const hash = calculateRevisionHash(originalRules, platformOutputs);
         const revision = makeRevision(revisionFilePath, hash);
         fs.writeFileSync(revisionFilePath, JSON.stringify(revision, null, '\t'), 'utf8');
     }
