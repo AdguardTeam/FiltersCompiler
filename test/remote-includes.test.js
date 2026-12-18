@@ -1304,6 +1304,81 @@ describe('remote !#include in a filter template', () => {
         expect(platformLines).toContain('||second.example^$important');
     });
 
+    it.each([
+        {
+            label: 'local',
+            template: '! Title: Remote Include Test\n@include "body.txt"\n',
+        },
+        {
+            label: 'remote',
+            template: null,
+        },
+    ])('rejects a leading-whitespace password target in a $label @include body', async ({ label, template }) => {
+        const password = 'whitespace-secret';
+        const directive = `!#include user: ${password}@example.org/rules.txt`;
+        const body = [
+            '!#if adguard_ext_safari',
+            directive,
+            '!#endif',
+            '',
+        ].join('\n');
+
+        if (label === 'local') {
+            createFilter(template);
+            fs.writeFileSync(path.join(filterDir, 'body.txt'), body);
+        } else {
+            downloadFile.mockResolvedValue(body);
+            createFilter(`! Title: Remote Include Test\n@include "${remoteBaseUrl}/parent.txt"\n`);
+        }
+
+        const error = await build(filtersDir, null, null, null, {}, null, null)
+            .then(() => null, (e) => e);
+        const filterPath = path.join(filterDir, 'filter.txt');
+        const filterContent = fs.existsSync(filterPath) ? fs.readFileSync(filterPath, 'utf8') : '';
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('scheme-less target cannot contain userinfo');
+        expect(error.message).not.toContain(password);
+        expect(filterContent).not.toContain(password);
+    });
+
+    it('applies version workarounds to rules from a deferred conditional !#include', async () => {
+        createFilter('! Title: Remote Include Test\n@include "body.txt"\n');
+        fs.writeFileSync(path.join(filterDir, 'body.txt'), [
+            '!#if adguard_ext_safari',
+            '!#include nested.txt',
+            '!#endif',
+            '',
+        ].join('\n'));
+        fs.writeFileSync(path.join(filterDir, 'nested.txt'), [
+            '! Version: 11.9090.19.19',
+            '[Adblock Plus 2.0]',
+            '||example.com^',
+            '',
+        ].join('\n'));
+        platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));
+
+        await build(
+            filtersDir,
+            null,
+            null,
+            platformsDir,
+            makePlatformsConfig({ adguard_ext_safari: true }),
+            null,
+            null,
+        );
+
+        const platformLines = fs.readFileSync(
+            path.join(platformsDir, 'test', 'filters', '1.txt'),
+            'utf8',
+        ).split(/\r?\n/);
+
+        expect(platformLines).toContain('! OriginalVersion: 11.9090.19.19');
+        expect(platformLines).not.toContain('! Version: 11.9090.19.19');
+        expect(platformLines).not.toContain('[Adblock Plus 2.0]');
+        expect(platformLines).toContain('||example.com^');
+    });
+
     it('rejects a failing conditional remote !#include for a platform with the condition', async () => {
         createConditionalFilter(MISSING_INCLUDE_PATH);
         platformsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-includes-platforms-'));

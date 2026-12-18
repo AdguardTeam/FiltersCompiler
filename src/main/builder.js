@@ -14,13 +14,13 @@ import {
     downloadFile, sanitizeError, sanitizeText, sanitizeUrl,
 } from './utils/webutils';
 import { getFilterIdFromDirName } from './utils/utils';
+import { stripDeferredIncludeMarkers } from './utils/deferred-include-marker';
 import {
     createDeferredIncludeMarker,
     getRemoteIncludeUrl,
     isIncludeDirective,
     RemoteIncludeError,
     resolveIncludes,
-    stripDeferredIncludeMarkers,
 } from './utils/include-resolver';
 import {
     ADD_MODIFIERS_OPTION,
@@ -318,7 +318,7 @@ const hasIncludeCredentials = function (line) {
         return false;
     }
 
-    return stripUrlCredentials(target, true) !== target;
+    return sanitizeUrl(target) !== target;
 };
 
 /**
@@ -432,7 +432,7 @@ export const include = async (filterDir, directiveLine, excluded) => {
         // while the credentials are available. A marker in `filter.txt` would
         // copy the userinfo into a build artifact. A credential-bearing target
         // also disables deferral for local and remote conditional includes.
-        const originHasCredentials = externalInclude && stripUrlCredentials(originUrl) !== originUrl;
+        const originHasCredentials = externalInclude && sanitizeUrl(originUrl) !== originUrl;
         const canDeferConditionalIncludes = !originHasCredentials
             && !includedLines.some((line) => isIncludeDirective(line) && hasIncludeCredentials(line));
 

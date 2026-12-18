@@ -83,6 +83,7 @@ and the platform configuration API (`platformsConfig`,
 │           ├── report.js              # Compilation report builder
 │           ├── rule-exclusions.ts     # Trust-level rule exclusions shared by builder and generator
 │           ├── builder-utils.js       # Helper functions (domain optimization)
+│           ├── deferred-include-marker.ts  # Deferred include marker detection shared with rule exclusions
 │           ├── include-resolver.ts    # Preprocessor !#include resolution and deferred conditional includes
 │           ├── include-options.ts     # @include option handling shared by builder and generator
 │           ├── extended-css-validator.js  # CSS selector validation
@@ -291,6 +292,8 @@ converter.js  validator.js  optimization.ts  platforms/generator.js
 src/main/builder.js / platforms/generator.js
      ↓
 utils/include-resolver.ts  utils/include-options.ts
+     ↓
+utils/deferred-include-marker.ts  (also used by utils/rule-exclusions.ts)
 ```
 
 Lower layers may never import from higher layers. No layer may import from the

@@ -4,6 +4,8 @@ import {
     type DefinedExpressions,
 } from '@adguard/filters-downloader';
 
+import { DEFERRED_INCLUDE_MARKER } from './deferred-include-marker';
+
 /**
  * Preprocessor include directive prefix.
  */
@@ -14,12 +16,6 @@ const INCLUDE_DIRECTIVE = '!#include';
  */
 const CONDITION_START_DIRECTIVE = '!#if';
 const CONDITION_END_DIRECTIVE = '!#endif';
-
-/**
- * Prefix of the internal comment that carries the metadata of a deferred
- * include. The generator removes the comment before it writes platform output.
- */
-const DEFERRED_INCLUDE_MARKER = '! [FiltersCompilerDeferredInclude] ';
 
 /**
  * Absolute external URL, including protocol-relative URLs. `file://` URLs are
@@ -128,28 +124,6 @@ export const getRemoteIncludeUrl = (line: string): string | null => {
  * @returns `true` if the trimmed line starts with `!#include`.
  */
 export const isIncludeDirective = (line: string): boolean => line.trim().startsWith(INCLUDE_DIRECTIVE);
-
-/**
- * Checks if a line is a deferred include metadata marker.
- *
- * @param line Line to check.
- *
- * @returns `true` if the trimmed line starts with the marker prefix.
- */
-export const isDeferredIncludeMarker = (line: string): boolean => {
-    return line.trim().startsWith(DEFERRED_INCLUDE_MARKER);
-};
-
-/**
- * Removes deferred include metadata marker lines from content.
- *
- * @param lines Lines to process.
- *
- * @returns Lines without marker lines.
- */
-export const stripDeferredIncludeMarkers = (lines: string[]): string[] => {
-    return lines.filter((line) => !isDeferredIncludeMarker(line));
-};
 
 /**
  * Creates the internal comment that carries deferred include metadata.

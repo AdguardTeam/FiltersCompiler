@@ -11,7 +11,7 @@ import {
     SPACE,
 } from '../rule/rule-masks.js';
 import { logger } from './log';
-import { isDeferredIncludeMarker } from './include-resolver';
+import { isDeferredIncludeMarker } from './deferred-include-marker';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

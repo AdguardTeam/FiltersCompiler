@@ -17,6 +17,8 @@ import {
     rewriteMetadataForOldMacV1,
     rewriteMetadataForOldMacV2,
     modifyBaseFilterHeader,
+    fixVersionComments,
+    removeAdblockVersion,
 } from '../utils/workaround';
 import { convertToUbo, convertRulesToAdgSyntax } from '../converter';
 import { validateAndFilterRules } from '../validator';
@@ -27,10 +29,12 @@ import { ENTITY_KINDS, KEY_PREFIXES, parseLocaleMessages } from '../utils/locale
 import { readJsonOrNull } from '../utils/read-json';
 import {
     isDeferredIncludeMarker,
+    stripDeferredIncludeMarkers,
+} from '../utils/deferred-include-marker';
+import {
     isIncludeDirective,
     parseDeferredIncludeMarker,
     resolveIncludes,
-    stripDeferredIncludeMarkers,
 } from '../utils/include-resolver';
 import {
     applyIncludeOptions,
@@ -1088,7 +1092,9 @@ const resolveDeferredIncludes = async (
             defines,
             { remoteOrigin },
         );
-        const included = stripDeferredIncludeMarkers(resolved.slice(context.length));
+        const included = removeAdblockVersion(
+            stripDeferredIncludeMarkers(resolved.slice(context.length)),
+        );
 
         if (onIncluded) {
             onIncluded(included);
@@ -1098,8 +1104,9 @@ const resolveDeferredIncludes = async (
         // before conversion, as they do in the compile stage.
         // eslint-disable-next-line no-await-in-loop
         const optionedRules = await applyIncludeOptions(included, options, filterDir, excluded);
+        const fixedRules = fixVersionComments(optionedRules);
 
-        let includedRules = convertRulesToAdgSyntax(optionedRules, excluded, invalid);
+        let includedRules = convertRulesToAdgSyntax(fixedRules, excluded, invalid);
 
         if (!hasIgnoreTrustLevelOption(options)) {
             includedRules = exclude(includedRules, trustLevelSettings, excluded);
