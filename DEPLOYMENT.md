@@ -107,7 +107,7 @@ queue dependencies. The only infrastructure requirement is:
 `src/main/utils/webutils.ts`. The compiler streams each download URL to
 `curl` through the child process standard input with `-K -`, so the URL never
 appears in the process argument list and is not written to disk. The Docker
-base image (`adguard/node-ssh:22.23--0`) includes `curl` by default.
+base image (`adguard/node-ssh:22.23--1`) includes `curl` by default.
 
 ## Logging
 
@@ -173,17 +173,18 @@ raised to the consumer.
 
 ## Docker Build
 
-The `Dockerfile` uses multi-stage builds based on `adguard/node-ssh:22.23--0`:
+The `Dockerfile` uses multi-stage builds based on `adguard/node-ssh:22.23--1`:
 
 | Stage                    | Purpose           | Key Steps                                                                    |
 | ------------------------ | ----------------- | ---------------------------------------------------------------------------- |
-| `base`                   | Shared foundation | Node.js 22.23, pnpm 10.33.4 (from base image)                                |
+| `base`                   | Shared foundation | Node.js 22.23, pnpm 12.26.0 (from base image)                                |
 | `deps`                   | Dependency cache  | `pnpm install --frozen-lockfile --ignore-scripts`                            |
 | `source`                 | Full source       | Copies project files over `deps`                                             |
 | `test-output`            | Node.js 22.23 CI  | `pnpm run ci`                                                                |
 | `build` / `build-output` | Artifact creation | `pnpm build && pnpm pack --out filters-compiler.tgz`; outputs `.tgz` at root |
 
-The dependency stage is cached by `package.json` and `pnpm-lock.yaml`.
+The dependency stage is cached by `package.json`, `pnpm-workspace.yaml`, and
+`pnpm-lock.yaml`.
 The build cache (pnpm store) is mounted at `/pnpm-store` with id `compiler-pnpm`.
 
 ### Local Build Commands
