@@ -86,7 +86,7 @@ describe('dropTrailingHints', () => {
 
     it('Keeps hint lines that modify a rule', () => {
         const lines = ['!+ PLATFORM(ios)', '||a.com^'];
-        expect(dropTrailingHints(lines)).toEqual(lines);
+        expect(dropTrailingHints(lines)).toEqual(['!+ PLATFORM(ios)', '||a.com^']);
     });
 
     it('Drops trailing hints in place', () => {
