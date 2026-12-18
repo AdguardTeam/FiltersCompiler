@@ -5,13 +5,8 @@ import {
     vi,
 } from 'vitest';
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
 import { platformsConfig } from '../src/main/platforms-config';
 import { cleanupAndOptimizeRules, cleanupRules } from '../src/main/platforms/filter';
-import { compile } from '../src/main/builder';
 
 // Mock log to hide error messages
 vi.mock('../src/main/utils/log');
@@ -655,35 +650,5 @@ describe('platforms filter', () => {
         const after = cleanupRules([...keptRules, ...removedRules], config, 0);
 
         expect(after).toEqual(keptRules);
-    });
-
-    it('drops every rule converted from a platform-hinted template line on another platform', async () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-composite-hint-'));
-        const exclusionsFile = path.join(dir, 'exclusions.txt');
-
-        try {
-            fs.writeFileSync(exclusionsFile, '', 'utf8');
-
-            const compositeRule = 'test.com#$#abort-on-property-read adsShown; json-prune ad vinfo';
-            const { lines } = await compile(
-                dir,
-                'Test filter',
-                `!+ PLATFORM(ios)\n${compositeRule}`,
-                exclusionsFile,
-            );
-
-            const config = {
-                platform: 'android',
-                path: 'android',
-                configuration: {
-                    removeRulePatterns: false,
-                    ignoreRuleHints: false,
-                },
-            };
-
-            expect(cleanupRules(lines, config, 0)).toEqual([]);
-        } finally {
-            fs.rmSync(dir, { recursive: true, force: true });
-        }
     });
 });

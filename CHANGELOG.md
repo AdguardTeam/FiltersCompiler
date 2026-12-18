@@ -29,8 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   built filters.
 - A `!+` hint before an `!#` directive is now removed, so it no longer modifies
   the first rule that the directive resolves to.
-- A `!+` hint now applies to every rule converted from one template line, so a
-  platform hint no longer lets a converted rule reach other platforms.
 - Credential redaction now covers scheme-less passwords with multiple
   whitespace runs and leading whitespace in known download URLs.
 - Error sanitization now covers `AggregateError` entries, frozen errors, and
