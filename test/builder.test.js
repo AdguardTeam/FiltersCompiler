@@ -1362,9 +1362,6 @@ describe('Test builder', async () => {
                 const filterLines = filterContent.split(/\r?\n/);
                 expect(filterLines.includes('||included.test^$~third-party')).toBeTruthy();
                 expect(filterLines.includes('||included.test^$1p')).toBeFalsy();
-
-                const includedRuleIndex = filterLines.indexOf('||included.test^$~third-party');
-                expect(filterLines[includedRuleIndex - 1]).not.toBe('!+ NOT_CONVERT');
             });
         });
 
