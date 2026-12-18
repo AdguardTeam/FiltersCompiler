@@ -115,19 +115,18 @@ export const filterWithHints = (lines, shouldKeep) => {
 };
 
 /**
- * Returns lines without trailing hint lines.
+ * Removes trailing hint lines in place.
  *
  * @param {string[]} lines Lines to process.
  *
- * @returns {string[]} Lines without the hint lines at the end.
+ * @returns {string[]} The same lines array without the hint lines at the end.
  */
 export const dropTrailingHints = (lines) => {
-    let end = lines.length;
-    while (end > 0 && isHint(lines[end - 1])) {
-        end -= 1;
+    while (lines.length > 0 && isHint(lines[lines.length - 1])) {
+        lines.pop();
     }
 
-    return lines.slice(0, end);
+    return lines;
 };
 
 /**

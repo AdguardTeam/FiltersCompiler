@@ -174,7 +174,7 @@ export const exclude = (
     const exclusions = splitLines(exclusionsContent);
 
     const exclusionsFileName = path.parse(exclusionsFile).base;
-    let result: string[] = [];
+    const result: string[] = [];
 
     lines.forEach((line, pos) => {
         const hintLine = pos > 0 ? lines[pos - 1] : previousLine;
@@ -183,7 +183,7 @@ export const exclude = (
 
         if (exclusion) {
             if (isHint(hintLine)) {
-                result = dropTrailingHints(result);
+                dropTrailingHints(result);
                 result.push(`${EXCLUDED_RULE_COMMENT_PREFIX}${exclusion}] ${line}`);
             }
         } else {

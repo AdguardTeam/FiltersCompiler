@@ -699,7 +699,7 @@ export const compile = async function (filterDir, filterName, templateContent, t
             // `!#if`, `!#else`, `!#endif`, ...) must not apply to the lines it resolves to.
             const isDirective = trimmedLine.startsWith(RuleMasks.MASK_DIRECTIVES);
             if (isDirective) {
-                result = dropTrailingHints(result);
+                dropTrailingHints(result);
             }
 
             const inlinePreviousLine = isDirective ? undefined : previousLine;
@@ -725,7 +725,7 @@ export const compile = async function (filterDir, filterName, templateContent, t
                 && (inlineRules.length === 0 || isExcludedRuleComment(inlineRules[0]));
 
             if (firstLineExcluded && isHint(inlinePreviousLine)) {
-                result = dropTrailingHints(result);
+                dropTrailingHints(result);
             }
 
             // 'for' loop is used in purpose instead of spread operator

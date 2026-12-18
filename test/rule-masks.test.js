@@ -89,9 +89,11 @@ describe('dropTrailingHints', () => {
         expect(dropTrailingHints(lines)).toEqual(lines);
     });
 
-    it('Does not change the input array', () => {
+    it('Drops trailing hints in place', () => {
         const lines = ['||a.com^', '!+ PLATFORM(ios)'];
-        dropTrailingHints(lines);
-        expect(lines).toEqual(['||a.com^', '!+ PLATFORM(ios)']);
+        const result = dropTrailingHints(lines);
+
+        expect(result).toBe(lines);
+        expect(lines).toEqual(['||a.com^']);
     });
 });
