@@ -1,6 +1,10 @@
 import { createRequire } from 'module';
 
-import { redactErrorCredentials, stripUrlCredentials } from '@adguard/filters-downloader';
+import {
+    redactErrorCredentials,
+    stripKnownUrlCredentials,
+    stripUrlCredentials,
+} from '@adguard/filters-downloader';
 
 import { logger } from './log';
 
@@ -71,16 +75,78 @@ const tryDownloadFile = async function (url: string, retryNum = 0) {
 };
 
 /**
- * Matches a URL that starts with a scheme and a slash or a backslash, for
- * example `https://`, `https:/`, or `https:\`.
+ * Matches a URL that has a protocol-relative prefix or a scheme followed by a
+ * slash or a backslash, with optional leading whitespace. Examples are
+ * `https://`, `https:/`, `https:\`, and `//`.
  *
- * The known-URL pass in {@link sanitizeUrl} handles a value such as
- * `user:pass@example.org`, which has a colon but no slash after it. A real URL
- * can contain a `name:value@` segment in its path, so the pass must not run on
- * it: the sanitized value is logged and put into the error, and it must name
- * the URL that was requested.
+ * The `stripKnownUrlCredentials()` call in {@link sanitizeUrl} handles a value
+ * such as `user:pass@example.org`, which has a colon but no slash after it. A
+ * real URL can contain a `name:value@` segment in its path, so the call must
+ * not run on it: the sanitized value is logged and put into the error, and it
+ * must name the URL that was requested.
  */
-const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
+const SCHEME_WITH_SLASHES_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]+:[\\/]|\/\/)/i;
+
+/**
+ * Checks whether a value is a URL with an authority component.
+ *
+ * WHATWG URL parsing also accepts a special scheme without slashes, for
+ * example `https:example.org/path`. Such a value has a host, so it is a real
+ * URL even when `SCHEME_WITH_SLASHES_REGEXP` does not match it. A scheme-less
+ * credential form such as `user:pass@example.org` has no host, so it must keep
+ * the scheme-less pass.
+ *
+ * @param value Value to check.
+ *
+ * @returns `true` if the value is a URL with an authority component.
+ */
+const isUrlWithAuthority = (value: string): boolean => {
+    if (SCHEME_WITH_SLASHES_REGEXP.test(value)) {
+        return true;
+    }
+
+    try {
+        return new URL(value).host !== '';
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Matches quote and punctuation characters that an error message can put
+ * around a URL token.
+ */
+const LEADING_URL_TOKEN_DECORATION_REGEXP = /^["'([{<]+/;
+const TRAILING_URL_TOKEN_DECORATION_REGEXP = /["')\]}>.,;:!?]+$/;
+
+/**
+ * Checks whether a whitespace-separated token from text is a URL with an
+ * authority component, including a URL inside quotes or punctuation.
+ *
+ * @param token Token from text.
+ *
+ * @returns `true` if the token is a URL with an authority component.
+ */
+const isUrlToken = (token: string): boolean => isUrlWithAuthority(
+    token
+        .replace(LEADING_URL_TOKEN_DECORATION_REGEXP, '')
+        .replace(TRAILING_URL_TOKEN_DECORATION_REGEXP, ''),
+);
+
+/**
+ * Returns a placeholder prefix that is not present in the text.
+ *
+ * @param text Text that will receive URL placeholders.
+ *
+ * @returns Prefix that can mark a URL placeholder.
+ */
+const createUrlPlaceholderPrefix = (text: string): string => {
+    let prefix = '__filters_compiler_url_';
+    while (text.includes(prefix)) {
+        prefix += '_';
+    }
+    return prefix;
+};
 
 /**
  * Removes the userinfo component from a URL, including a URL without a scheme.
@@ -89,8 +155,8 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
  * and a malformed password, for example
  * `admin:2024#Se/cret@example.org/filter.txt`. A known download source can
  * also have a password that starts with whitespace, which the text pass
- * intentionally leaves unchanged; the dependency's known-URL pass redacts
- * that form.
+ * intentionally leaves unchanged; `stripKnownUrlCredentials()` redacts that
+ * form.
  *
  * @param url URL that may contain a username and a password.
  *
@@ -101,34 +167,78 @@ export const sanitizeUrl = (url: string): string => {
         return url;
     }
 
+    if (isUrlWithAuthority(url)) {
+        // A real URL can contain `name:value@` in a path, and a scheme-less
+        // pass or `stripKnownUrlCredentials()` rewrites such a path segment.
+        // The sanitized value is logged and put into the error, so it must
+        // name the URL that was requested. The default pass removes only the
+        // userinfo of the URL authority.
+        return stripUrlCredentials(url);
+    }
+
     const sanitizedUrl = stripUrlCredentials(url, true);
 
     if (sanitizedUrl !== url) {
         return sanitizedUrl;
     }
 
-    if (SCHEME_WITH_SLASHES_REGEXP.test(url)) {
-        // A value with a scheme can contain `name:value@` in a path, and the
-        // known-URL pass rewrites such a path segment. The sanitized value is
-        // logged and put into the error, so it must name the URL that was
-        // requested.
-        return sanitizedUrl;
-    }
-
-    return redactErrorCredentials(url, url) as string;
+    return stripKnownUrlCredentials(url);
 };
 
 /**
  * Removes credentials from URLs and scheme-less download sources in text.
  *
- * The dependency's scheme-less mode covers path prefixes and passwords with
- * whitespace.
+ * The scheme-aware pass removes credentials from real URLs and keeps
+ * `name:value@` path data in them. The dependency's scheme-less mode covers
+ * path prefixes and passwords with whitespace, but it can also rewrite path
+ * data of a URL with an authority component, such as
+ * `https:example.org/2024:12@v/f.txt`. The text pass therefore protects each
+ * URL token with a placeholder before the scheme-less pass and restores the
+ * token after.
  *
  * @param text Text that may contain URLs with credentials.
  *
  * @returns Text without credentials.
  */
-export const sanitizeText = (text: string): string => stripUrlCredentials(text, true);
+export const sanitizeText = (text: string): string => {
+    if (!text.includes('@')) {
+        return text;
+    }
+
+    const sanitizedText = stripUrlCredentials(text);
+
+    if (!sanitizedText.includes('@')) {
+        return sanitizedText;
+    }
+
+    const placeholderPrefix = createUrlPlaceholderPrefix(sanitizedText);
+    const urlTokens: string[] = [];
+
+    const textWithPlaceholders = sanitizedText.split(/(\s+)/).map((part) => {
+        if (part.trim() === '' || !isUrlToken(part)) {
+            return part;
+        }
+
+        // The slashes keep the dependency's scheme-less pass from scanning
+        // across the placeholder during its whitespace-password pass.
+        const placeholder = `/${placeholderPrefix}${urlTokens.length}__/`;
+        urlTokens.push(part);
+
+        return placeholder;
+    }).join('');
+
+    if (!textWithPlaceholders.includes('@')) {
+        return sanitizedText;
+    }
+
+    const strippedText = stripUrlCredentials(textWithPlaceholders, true);
+
+    // A function replacer keeps `$` replacement patterns in the URL token literal.
+    return urlTokens.reduce(
+        (result, token, index) => result.replace(`/${placeholderPrefix}${index}__/`, () => token),
+        strippedText,
+    );
+};
 
 /**
  * Checks that a value is a plain object.
@@ -470,6 +580,10 @@ const relinkSanitizedGraph = (value: unknown, seen: WeakMap<object, unknown>): u
  * graph is moved to the copy, so a cycle cannot keep a reference to an
  * original with credentials.
  *
+ * A known URL with an authority component can contain `name:value@` as path
+ * data, so it does not go through the known-URL path scan. The text pass
+ * removes its authority credentials and keeps the path data.
+ *
  * @param error Error to sanitize.
  * @param knownUrl Download URL whose credentials can contain any character.
  *
@@ -480,8 +594,11 @@ export const sanitizeError = (error: unknown, knownUrl?: string): unknown => {
         return error;
     }
 
+    const knownUrlForRedaction = knownUrl !== undefined && !isUrlWithAuthority(knownUrl)
+        ? knownUrl
+        : undefined;
     const seen = new WeakMap<object, unknown>();
-    const sanitized = sanitizeErrorValue(redactErrorCredentials(error, knownUrl), seen);
+    const sanitized = sanitizeErrorValue(redactErrorCredentials(error, knownUrlForRedaction), seen);
 
     return relinkSanitizedGraph(sanitized, seen);
 };
@@ -500,7 +617,7 @@ export const sanitizeError = (error: unknown, knownUrl?: string): unknown => {
  */
 const sanitizeDownloadError = (url: string, error: unknown): unknown => sanitizeError(
     error,
-    SCHEME_WITH_SLASHES_REGEXP.test(url) ? undefined : url,
+    isUrlWithAuthority(url) ? undefined : url,
 );
 
 /**

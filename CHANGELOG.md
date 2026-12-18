@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Updated [@adguard/filters-downloader] to v4.0.0.
+- Updated [@adguard/filters-downloader] to v4.1.0.
 - Scheme-less `!#include` targets with a `userinfo@host` shape now fail with
   a redacted error.
 - **Breaking:** `engines.node` is now
@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- URLs with a scheme but no slashes after the colon now keep a `name:value@` path
+  segment in logs and error messages, for example
+  `https:example.org/2024:12@v/f.txt`.
 - A conditional `!#include` directly in a local or remote `@include` body now
   follows the platform conditions, so a platform without the condition no
   longer downloads that nested include. Bodies whose origin or nested target

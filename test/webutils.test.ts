@@ -202,6 +202,37 @@ describe('downloadFile transport', () => {
         expect((error as Error).message).toBe(`Cannot download ${rawUrl}: Command failed: ${rawUrl}`);
     });
 
+    it('keeps a colon and at sign in a scheme-without-slash URL path', async () => {
+        const rawUrl = 'https:example.org/2024:12@v/f.txt';
+        execFileSync.mockImplementation(() => {
+            throw new Error(`Command failed: curl ${rawUrl}`);
+        });
+
+        const error = await downloadFile(rawUrl).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(
+            `Cannot download ${rawUrl}: Command failed: curl ${rawUrl}`,
+        );
+    });
+
+    it('removes credentials from a scheme-without-slash URL and keeps the path data', async () => {
+        const rawUrl = `https:${USERNAME}:${PASSWORD}@example.org/2024:12@v/f.txt`;
+        const sanitizedUrl = 'https:example.org/2024:12@v/f.txt';
+        execFileSync.mockImplementation(() => {
+            throw new Error(`Command failed: curl ${rawUrl}`);
+        });
+
+        const error = await downloadFile(rawUrl).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(
+            `Cannot download ${sanitizedUrl}: Command failed: curl ${sanitizedUrl}`,
+        );
+        expect((error as Error).message).not.toContain(USERNAME);
+        expect((error as Error).message).not.toContain(PASSWORD);
+    });
+
     it('keeps the TLS=insecure handling and the retry argument', async () => {
         const originalTls = process.env.TLS;
         const calls: string[][] = [];
