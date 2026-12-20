@@ -10,6 +10,7 @@ import { logger } from './utils/log';
 import { skipFilter, addFilter, create } from './utils/report';
 import {
     RuleMasks,
+    dropTrailingHints,
     hasHint,
     isHint,
     SPACE,
@@ -23,7 +24,7 @@ import {
 import { getFilterIdFromDirName } from './utils/utils';
 import { optimizeDomainBlockingRules } from './utils/builder-utils';
 import { getRemoteIncludeUrl, RemoteIncludeError, resolveIncludes } from './utils/include-resolver';
-import { exclude, getTrustLevelExclusionsFile } from './utils/rule-exclusions';
+import { exclude, getTrustLevelExclusionsFile, isExcludedRuleComment } from './utils/rule-exclusions';
 import { makeRevision } from './utils/revision';
 
 const TEMPLATE_FILE = 'template.txt';
@@ -715,6 +716,10 @@ export const compile = async function (filterDir, filterName, templateContent, t
 
             logger.info('Applying trust-level exclusions to inline template.txt rules...');
             inlineRules = exclude(inlineRules, trustLevelSettings, excluded, inlinePreviousLine);
+
+            if (isHint(inlinePreviousLine) && isExcludedRuleComment(inlineRules[0])) {
+                dropTrailingHints(result);
+            }
 
             // 'for' loop is used in purpose instead of spread operator
             // to avoid 'Maximum call stack size exceeded' error on large number of rules

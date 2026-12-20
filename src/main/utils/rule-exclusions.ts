@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { getCanonicalRuleTexts } from '../converter.js';
 import {
     RuleMasks,
+    dropTrailingHints,
     hasHint,
     isHint,
     NOT_CONVERT_HINT,
@@ -16,6 +17,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const SLASH = '/';
 const DEFAULT_TRUST_LEVEL = 'low';
+
+/**
+ * Prefix of a comment that replaces an excluded rule in the compiled output.
+ */
+const EXCLUDED_RULE_COMMENT_PREFIX = `${RuleMasks.MASK_COMMENT} [excluded by `;
+
+/**
+ * Checks whether a compiled line is the comment that replaces an excluded rule.
+ *
+ * @param line Compiled filter line.
+ *
+ * @returns `true` if the line is an exclusion comment.
+ */
+export const isExcludedRuleComment = (line: string | undefined): boolean => Boolean(
+    line?.startsWith(EXCLUDED_RULE_COMMENT_PREFIX),
+);
 
 /**
  * Candidate directories for the trust-level exclusion files, relative to the
@@ -133,6 +150,8 @@ const isExcluded = (
 /**
  * Applies exclusion from an exclusions file.
  *
+ * A hint line that modifies an excluded rule is removed with the rule.
+ *
  * @param lines Lines to process.
  * @param exclusionsFile Path to the exclusions file.
  * @param excluded Collected excluded rules.
@@ -166,7 +185,8 @@ export const exclude = (
 
         if (exclusion) {
             if (isHint(hintLine)) {
-                result.push(`${RuleMasks.MASK_COMMENT} [excluded by ${exclusion}] ${line}`);
+                dropTrailingHints(result);
+                result.push(`${EXCLUDED_RULE_COMMENT_PREFIX}${exclusion}] ${line}`);
             }
         } else {
             result.push(line);

@@ -343,6 +343,10 @@ Public API layer.
   misses variants that the parser accepts, such as whitespace around `=`.
 - **Shared regex fragments**: One fragment, one constant. Define a reused
   fragment once as a named constant and interpolate it everywhere.
+- **Self-describing code**: Name constants and small helpers after the
+  behavior they express, and use them instead of explanatory inline comments
+  in implementation code under `src/`. Keep JSDoc blocks that document
+  contracts. Test files are exempt.
 - **TypeScript for new code**: New source files should be written in TypeScript
   (`.ts`) under `src/`. Existing `.js` files are migrated only when a change
   explicitly does so, as with `src/main/platforms-config.ts`.

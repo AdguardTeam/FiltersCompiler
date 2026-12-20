@@ -16,7 +16,18 @@ import { fileURLToPath } from 'url';
 
 import { disableOptimization } from '../src/main/optimization';
 import { addNotOptimizedHints, build, include } from '../src/main/builder';
-import { SPACE, HINT_MASK, NOT_OPTIMIZED_HINT } from '../src/main/rule/rule-masks';
+import {
+    SPACE,
+    HINT_MASK,
+    NOT_OPTIMIZED_HINT,
+    hasHint,
+} from '../src/main/rule/rule-masks';
+import {
+    getHints,
+    getOrphanHints,
+    getRules,
+    splitOutput,
+} from './utils/filter-output';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,6 +49,52 @@ const platformsConfigFile = path.join(__dirname, './resources/platforms.json');
 const getPlatformsConfig = async () => {
     const platformsConfig = await readFile(platformsConfigFile);
     return JSON.parse(platformsConfig);
+};
+
+/**
+ * Reads a built filter output and splits it into lines.
+ *
+ * @param {string} platform Platform output directory name.
+ * @param {string} fileName Filter output file name.
+ * @returns {Promise<string[]>} Lines of the built filter.
+ */
+const loadFilterLines = async (platform, fileName) => {
+    const content = await readFile(path.join(platformsDir, platform, 'filters', fileName));
+    expect(content).toBeTruthy();
+    return splitOutput(content);
+};
+
+/**
+ * Checks lines of a built filter output.
+ *
+ * @param {string[]} lines Lines of the built filter.
+ * @param {object} [options] Expected lines and output type.
+ * @param {string[]} [options.presentLines] Lines that must be present.
+ * @param {string[]} [options.absentLines] Lines that must be absent.
+ * @param {number} [options.lineCount] Exact number of lines in the output.
+ * @param {boolean} [options.notOptimized] Whether all rules have a
+ * NOT_OPTIMIZED hint.
+ */
+const expectFilterOutput = (lines, {
+    presentLines = [],
+    absentLines = [],
+    lineCount,
+    notOptimized = false,
+} = {}) => {
+    presentLines.forEach((line) => {
+        expect(lines).toContain(line);
+    });
+    absentLines.forEach((line) => {
+        expect(lines).not.toContain(line);
+    });
+    if (lineCount !== undefined) {
+        expect(lines.length).toEqual(lineCount);
+    }
+    if (notOptimized) {
+        const notOptimizedHints = getHints(lines)
+            .filter((line) => hasHint(line, NOT_OPTIMIZED_HINT));
+        expect(notOptimizedHints.length).toEqual(getRules(lines).length);
+    }
 };
 
 disableOptimization();
@@ -145,6 +202,61 @@ describe('Test builder', async () => {
         });
     });
 
+    describe('built filter outputs', () => {
+        /**
+         * Returns the names of the built platform directories.
+         *
+         * @returns {Promise<string[]>} Platform directory names.
+         */
+        const listPlatforms = async () => (await fs.readdir(platformsDir, { withFileTypes: true }))
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name);
+
+        it('contains no orphan hints', async () => {
+            const platforms = await listPlatforms();
+            const outputs = await Promise.all(platforms.map(async (platform) => {
+                const filtersPath = path.join(platformsDir, platform, 'filters');
+                if (!existsSync(filtersPath)) {
+                    return [];
+                }
+                const files = (await fs.readdir(filtersPath)).filter((file) => file.endsWith('.txt'));
+                return Promise.all(files.map(async (file) => ({
+                    platform,
+                    file,
+                    content: await readFile(path.join(filtersPath, file)),
+                })));
+            }));
+
+            const violations = outputs.flat(2)
+                .filter(({ content }) => content !== null)
+                .flatMap(({ platform, file, content }) => getOrphanHints(splitOutput(content))
+                    .map((hint) => `${platform}/filters/${file}: ${hint}`));
+
+            expect(violations).toEqual([]);
+        });
+
+        it.each([2, 4])(
+            'filter %i optimized output has fewer lines than the full output',
+            async (filterId) => {
+                const platforms = await listPlatforms();
+
+                await Promise.all(platforms.map(async (platform) => {
+                    const filtersPath = path.join(platformsDir, platform, 'filters');
+                    const fullPath = path.join(filtersPath, `${filterId}.txt`);
+                    const optimizedPath = path.join(filtersPath, `${filterId}_optimized.txt`);
+                    if (!existsSync(fullPath) || !existsSync(optimizedPath)) {
+                        return;
+                    }
+
+                    const fullLines = splitOutput(await readFile(fullPath));
+                    const optimizedLines = splitOutput(await readFile(optimizedPath));
+
+                    expect(optimizedLines.length).toBeLessThan(fullLines.length);
+                }));
+            },
+        );
+    });
+
     describe('Works', () => {
         it('revision', async () => {
             const revisionContent = await readFile(path.join(filtersDir, 'filter_3_Test', 'revision.json'));
@@ -156,171 +268,129 @@ describe('Test builder', async () => {
         });
 
         describe('optimizeDomainBlockingRules options of include directive', () => {
-            it('Should filter "platforms/mac" with "12.txt"', async () => {
-                // Read the content of the file and split it into lines
-                const filterContent = await readFile(path.join(platformsDir, 'mac', 'filters', '12.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(21);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                const presentRules = [
-                    '||met.vgwort.de^$script',
-                    '||0031.lookinews.com^$script',
-                    '||0021.lookinews.com^$script',
-                    '||1.lookinews.com^$script',
-                    '||0051.lookinews.com^$script',
-                    '||0071.lookinews.com^$script',
-                    '||4189.freshalldaynews.com^$script',
-                    '||9.freshalldaynews.com^$script',
-                    '||4179.freshalldaynews.com^$script',
-                    '||39.freshalldaynews.com^$script',
-                    '||pl02.owen.prolitteris.ch^$script',
-                    '||intense.vgwort.de^$script',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-            });
-
-            it('Should filter "platforms/ios" with "12.txt"', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'ios', 'filters', '12.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(22);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                // Filter rules without comments
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                const presentRules = [
-                    '||0031.lookinews.com^',
-                    '||0051.lookinews.com^',
-                    '||0021.lookinews.com^',
-                    '||0071.lookinews.com^',
-                    '||1.lookinews.com^',
-                    '||39.freshalldaynews.com^',
-                    '||4179.freshalldaynews.com^',
-                    '||4189.freshalldaynews.com^',
-                    '||9.freshalldaynews.com^',
-                    '||intense.vgwort.de^',
-                    '||met.vgwort.de^',
-                    '||pl02.owen.prolitteris.ch^',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-            });
-
-            it('Should filter "platforms/edge" with "12.txt"', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'edge', 'filters', '12.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(35);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                const presentRules = [
-                    '||0031.lookinews.com^',
-                    '||0051.lookinews.com^',
-                    '||0021.lookinews.com^',
-                    '||0071.lookinews.com^',
-                    '||1.lookinews.com^',
-                    '||39.freshalldaynews.com^',
-                    '||4179.freshalldaynews.com^',
-                    '||4189.freshalldaynews.com^',
-                    '||9.freshalldaynews.com^',
-                    '||intense.vgwort.de^',
-                    '||met.vgwort.de^',
-                    '||pl02.owen.prolitteris.ch^',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-                // Check that the number of hints is equal to the number of rules
-                const filterHints = filterLines.filter(
-                    (line) => line.startsWith('!+') && line.includes('NOT_OPTIMIZED'),
-                );
-                expect(filterRules.length).toEqual(filterHints.length);
-                // The hint modifying the rule must stay adjacent to it
-                expect(filterLines.includes('!+ PLATFORM(ext_edge) NOT_OPTIMIZED')).toBeTruthy();
-                expect(filterLines.includes('||edge-only-example.com^')).toBeTruthy();
+            it.each([
+                {
+                    platform: 'mac',
+                    lineCount: 21,
+                    presentLines: [
+                        '||met.vgwort.de^$script',
+                        '||0031.lookinews.com^$script',
+                        '||0021.lookinews.com^$script',
+                        '||1.lookinews.com^$script',
+                        '||0051.lookinews.com^$script',
+                        '||0071.lookinews.com^$script',
+                        '||4189.freshalldaynews.com^$script',
+                        '||9.freshalldaynews.com^$script',
+                        '||4179.freshalldaynews.com^$script',
+                        '||39.freshalldaynews.com^$script',
+                        '||pl02.owen.prolitteris.ch^$script',
+                        '||intense.vgwort.de^$script',
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    lineCount: 22,
+                    presentLines: [
+                        '||0031.lookinews.com^',
+                        '||0051.lookinews.com^',
+                        '||0021.lookinews.com^',
+                        '||0071.lookinews.com^',
+                        '||1.lookinews.com^',
+                        '||39.freshalldaynews.com^',
+                        '||4179.freshalldaynews.com^',
+                        '||4189.freshalldaynews.com^',
+                        '||9.freshalldaynews.com^',
+                        '||intense.vgwort.de^',
+                        '||met.vgwort.de^',
+                        '||pl02.owen.prolitteris.ch^',
+                    ],
+                },
+                {
+                    platform: 'edge',
+                    lineCount: 35,
+                    presentLines: [
+                        '||0031.lookinews.com^',
+                        '||0051.lookinews.com^',
+                        '||0021.lookinews.com^',
+                        '||0071.lookinews.com^',
+                        '||1.lookinews.com^',
+                        '||39.freshalldaynews.com^',
+                        '||4179.freshalldaynews.com^',
+                        '||4189.freshalldaynews.com^',
+                        '||9.freshalldaynews.com^',
+                        '||intense.vgwort.de^',
+                        '||met.vgwort.de^',
+                        '||pl02.owen.prolitteris.ch^',
+                        '||edge-only-example.com^',
+                        '!+ PLATFORM(ext_edge) NOT_OPTIMIZED',
+                    ],
+                    notOptimized: true,
+                },
+            ])('filter 12.txt on $platform', async ({
+                platform,
+                presentLines,
+                lineCount,
+                notOptimized,
+            }) => {
+                const lines = await loadFilterLines(platform, '12.txt');
+                expectFilterOutput(lines, { presentLines, lineCount, notOptimized });
             });
         });
 
         describe('addModifiers options of include directive', () => {
-            it('Should filter "platforms/mac" with "10.txt"', async () => {
-                // Read the content of the file and split it into lines
-                const filterContent = await readFile(path.join(platformsDir, 'mac', 'filters', '10.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(17);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                // Check that each line ends with '$image'
-                const presentRules = [
-                    'a155e09a56.reuters.tv$image',
-                    'albany.townsquarenewsletters.com$image',
-                    'alerts.dmgt.com$image',
-                    'aremedia.e.aremedia.com.au$image',
-                    'auto.scissorsscotch.com$image',
-                    'track.domain.com$image',
-                    'criteo.com$image,script',
-                    'go.pardot.com$all,image',
-                ];
-                // Check that the specified modifier isn't added to lines that already have it.
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-            });
-
-            it('Should filter "platforms/ios" with "10.txt"', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'ios', 'filters', '10.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(34);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                // Filter rules without comments
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                // Ensure that each line ends with '$image,script'
-                const presentRules = [
-                    'a155e09a56.reuters.tv$image,script',
-                    'albany.townsquarenewsletters.com$image,script',
-                    'alerts.dmgt.com$image,script',
-                    'aremedia.e.aremedia.com.au$image,script',
-                    'auto.scissorsscotch.com$image,script',
-                    'track.domain.com$image,script',
-                    'criteo.com$image,script',
-                    'go.pardot.com$all,image,script',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-                // Check that the number of hints is equal to the number of rules
-                const filterHints = filterLines.filter((line) => line === '!+ NOT_OPTIMIZED');
-                expect(filterRules.length).toEqual(filterHints.length);
-            });
-
-            it('Should filter "platforms/edge" with "10.txt"', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'edge', 'filters', '10.txt'));
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(25);
-                // Ensure that the file is not empty
-                expect(filterContent).toBeTruthy();
-                const filterRules = filterLines.filter((line) => line.length > 0 && !line.startsWith('!'));
-                const presentRules = [
-                    'a155e09a56.reuters.tv$all',
-                    'albany.townsquarenewsletters.com$all',
-                    'alerts.dmgt.com$all',
-                    'aremedia.e.aremedia.com.au$all',
-                    'auto.scissorsscotch.com$all',
-                    'track.domain.com$image,all',
-                    'criteo.com$image,script,all',
-                    'go.pardot.com$all',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterRules.includes(rule)).toBeTruthy();
-                });
-                // Check that the number of hints is equal to the number of rules
-                const filterHints = filterLines.filter((line) => line === '!+ NOT_OPTIMIZED');
-                expect(filterRules.length).toEqual(filterHints.length);
+            it.each([
+                {
+                    platform: 'mac',
+                    lineCount: 17,
+                    presentLines: [
+                        'a155e09a56.reuters.tv$image',
+                        'albany.townsquarenewsletters.com$image',
+                        'alerts.dmgt.com$image',
+                        'aremedia.e.aremedia.com.au$image',
+                        'auto.scissorsscotch.com$image',
+                        'track.domain.com$image',
+                        'criteo.com$image,script',
+                        'go.pardot.com$all,image',
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    lineCount: 34,
+                    presentLines: [
+                        'a155e09a56.reuters.tv$image,script',
+                        'albany.townsquarenewsletters.com$image,script',
+                        'alerts.dmgt.com$image,script',
+                        'aremedia.e.aremedia.com.au$image,script',
+                        'auto.scissorsscotch.com$image,script',
+                        'track.domain.com$image,script',
+                        'criteo.com$image,script',
+                        'go.pardot.com$all,image,script',
+                    ],
+                    notOptimized: true,
+                },
+                {
+                    platform: 'edge',
+                    lineCount: 25,
+                    presentLines: [
+                        'a155e09a56.reuters.tv$all',
+                        'albany.townsquarenewsletters.com$all',
+                        'alerts.dmgt.com$all',
+                        'aremedia.e.aremedia.com.au$all',
+                        'auto.scissorsscotch.com$all',
+                        'track.domain.com$image,all',
+                        'criteo.com$image,script,all',
+                        'go.pardot.com$all',
+                    ],
+                    notOptimized: true,
+                },
+            ])('filter 10.txt on $platform', async ({
+                platform,
+                presentLines,
+                lineCount,
+                notOptimized,
+            }) => {
+                const lines = await loadFilterLines(platform, '10.txt');
+                expectFilterOutput(lines, { presentLines, lineCount, notOptimized });
             });
         });
 
@@ -359,105 +429,93 @@ describe('Test builder', async () => {
             expect(filterLines.includes('regularexpression_not_excluded')).toBeTruthy();
         });
 
-        it('platforms/test filters 5.txt', async () => {
-            const filterContent = await readFile(path.join(__dirname, 'resources/platforms/test', 'filters', '5.txt'));
-            const filterLines = filterContent.split(/\r?\n/);
-            expect(filterLines.length).toEqual(59);
-            const presentRules = [
-                '||adsnet.com/*/700x350.gif$domain=example.com',
-                'example.com##+js(set-constant, ads, false)',
-                'test.com##+js(abort-on-property-read, adsShown)',
-                'example.com##+js(disable-newtab-links)',
-                'test.com#@#+js(abort-on-property-read, some.prop)',
-                '||www.ynet.co.il^$important,websocket,~3p,domain=www.ynet.co.il',
-                'example.com##^script:has-text(12313)',
-                '||adsnet.com/*/700x350.gif$domain=example.com',
-                '||example.com/banner$image,redirect=3x2.png',
-                '||test.com^$script,redirect=noop.js',
-                '||example.com/*.mp4$media,redirect=noop-1s.mp4',
-                '||example.com^$script,redirect-rule=noop.js',
-                'example.com.pl##^iframe[name]:not([class]):not([id]):not([src])[style="display:none"]',
-            ];
-            presentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentRules = [
-                'test.com#%#AG_setConstant("ads", "false");',
-                "test.com#@%#Object.defineProperty(window, 'abcde', { get: function() { return []; } });",
-                '||example.com/api/v1/ad/*/json$replace=/html/abcd\\,/i',
-                // $urltransform is excluded for non-full trust levels
-                '||example.com^$urltransform=/firstpath/secondpath/',
-                'example.com#%#//scriptlet(\'trusted-set-local-storage-item\', \'iName\', \'iValue\')',
-                'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
-            ];
-            absentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
-            });
-        });
-
-        it('platforms/test2 filters 5.txt', async () => {
-            const filterContent = await readFile(path.join(__dirname, 'resources/platforms/test2', 'filters', '5.txt'));
-            const filterLines = filterContent.split(/\r?\n/);
-            expect(filterLines.length).toEqual(62);
-
-            const presentRules = [
-                'test.com#%#//scriptlet(\'abp-abort-on-property-read\', \'adsShown\')',
-                'example.com#@%#//scriptlet(\'abp-abort-on-property-write\', \'adblock.check\')',
-                'test.com#@%#//scriptlet(\'ubo-abort-on-property-read.js\', \'some.prop\')',
-                'example.com#%#//scriptlet(\'ubo-disable-newtab-links.js\')',
-                'example.com#%#//scriptlet(\'ubo-set-constant.js\', \'ads\', \'false\')',
-                'example.com$$script:contains(12313)',
-                '||www.ynet.co.il^$important,websocket,~third-party,domain=www.ynet.co.il',
-                '||example.com/banner$image,redirect=3x2-transparent.png',
-                '||test.com^$script,redirect=noopjs',
-                '||example.com/*.mp4$media,redirect=noopmp4-1s',
-                '||example.com^$script,redirect-rule=noopjs',
-            ];
-            presentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentRules = [
-                'example.com#%#//scriptlet(\'trusted-set-local-storage-item\', \'iName\', \'iValue\')',
-                'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
-                'example.com#%#//scriptlet(\'ubo-trusted-set-cookie\', \'a\', \'b\')',
-                'example.com#%#//scriptlet("ubo-trusted-set-cookie", "a", "b")',
-                "example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')",
-            ];
-            absentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
-            });
-        });
-
-        it('platforms/ios filters 5.txt', async () => {
-            const filterContent = await readFile(path.join(__dirname, 'resources/platforms/ios', 'filters', '5.txt'));
-            const filterLines = filterContent.split(/\r?\n/);
-            expect(filterLines.length).toEqual(48);
-
-            const presentRules = [
-                '||example.com/images/*.mp4',
-                'test.com,mp4upload.com###overlay',
-                '||test.com/Forums2008/JS/replaceLinks.js',
-                'example.com##div.grid_1[class$="app"]',
-                '||app-test.com^$third-party',
-            ];
-            presentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-            const absentRules = [
-                '||example.com/test/$media,mp4,domain=test.com',
-                '||test.com/cams/video_file/*.mp4$media,mp4',
-                '||example.com/test/$media,redirect=noopmp4-1s,domain=test.com',
-                '||test.com/cams/video_file/*.mp4$media,redirect=noopmp4-1s',
-                '||example.com^$script,redirect-rule=noopjs',
-                '||test.com/res/js/*.js$replace=/\\"OK\\/banners/\\"OK\\/banners__\\//',
-                '||example.com^$~script,~stylesheet,~xmlhttprequest,replace=/popunder_url/popunder_url_/',
-                "example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')",
-                '@@||test.com^$generichide,app=iexplore.exe',
-            ];
-            absentRules.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
+        describe('filter 5.txt', () => {
+            it.each([
+                {
+                    platform: 'test',
+                    lineCount: 56,
+                    presentLines: [
+                        '||adsnet.com/*/700x350.gif$domain=example.com',
+                        'example.com##+js(set-constant, ads, false)',
+                        'test.com##+js(abort-on-property-read, adsShown)',
+                        'example.com##+js(disable-newtab-links)',
+                        'test.com#@#+js(abort-on-property-read, some.prop)',
+                        '||www.ynet.co.il^$important,websocket,~3p,domain=www.ynet.co.il',
+                        'example.com##^script:has-text(12313)',
+                        '||adsnet.com/*/700x350.gif$domain=example.com',
+                        '||example.com/banner$image,redirect=3x2.png',
+                        '||test.com^$script,redirect=noop.js',
+                        '||example.com/*.mp4$media,redirect=noop-1s.mp4',
+                        '||example.com^$script,redirect-rule=noop.js',
+                        'example.com.pl##^iframe[name]:not([class]):not([id]):not([src])[style="display:none"]',
+                    ],
+                    absentLines: [
+                        'test.com#%#AG_setConstant("ads", "false");',
+                        "test.com#@%#Object.defineProperty(window, 'abcde', { get: function() { return []; } });",
+                        '||example.com/api/v1/ad/*/json$replace=/html/abcd\\,/i',
+                        // $urltransform is excluded for non-full trust levels
+                        '||example.com^$urltransform=/firstpath/secondpath/',
+                        "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
+                        'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
+                        '!+ NOT_CONVERT',
+                    ],
+                },
+                {
+                    platform: 'test2',
+                    lineCount: 59,
+                    presentLines: [
+                        "test.com#%#//scriptlet('abp-abort-on-property-read', 'adsShown')",
+                        "example.com#@%#//scriptlet('abp-abort-on-property-write', 'adblock.check')",
+                        "test.com#@%#//scriptlet('ubo-abort-on-property-read.js', 'some.prop')",
+                        "example.com#%#//scriptlet('ubo-disable-newtab-links.js')",
+                        "example.com#%#//scriptlet('ubo-set-constant.js', 'ads', 'false')",
+                        'example.com$$script:contains(12313)',
+                        '||www.ynet.co.il^$important,websocket,~third-party,domain=www.ynet.co.il',
+                        '||example.com/banner$image,redirect=3x2-transparent.png',
+                        '||test.com^$script,redirect=noopjs',
+                        '||example.com/*.mp4$media,redirect=noopmp4-1s',
+                        '||example.com^$script,redirect-rule=noopjs',
+                    ],
+                    absentLines: [
+                        "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
+                        'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
+                        "example.com#%#//scriptlet('ubo-trusted-set-cookie', 'a', 'b')",
+                        'example.com#%#//scriptlet("ubo-trusted-set-cookie", "a", "b")',
+                        "example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')",
+                        '!+ NOT_CONVERT',
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    lineCount: 45,
+                    presentLines: [
+                        '||example.com/images/*.mp4',
+                        'test.com,mp4upload.com###overlay',
+                        '||test.com/Forums2008/JS/replaceLinks.js',
+                        'example.com##div.grid_1[class$="app"]',
+                        '||app-test.com^$third-party',
+                    ],
+                    absentLines: [
+                        '||example.com/test/$media,mp4,domain=test.com',
+                        '||test.com/cams/video_file/*.mp4$media,mp4',
+                        '||example.com/test/$media,redirect=noopmp4-1s,domain=test.com',
+                        '||test.com/cams/video_file/*.mp4$media,redirect=noopmp4-1s',
+                        '||example.com^$script,redirect-rule=noopjs',
+                        '||test.com/res/js/*.js$replace=/\\"OK\\/banners/\\"OK\\/banners__\\//',
+                        '||example.com^$~script,~stylesheet,~xmlhttprequest,replace=/popunder_url/popunder_url_/',
+                        "example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')",
+                        '@@||test.com^$generichide,app=iexplore.exe',
+                        '!+ NOT_CONVERT',
+                    ],
+                },
+            ])('platforms/$platform', async ({
+                platform,
+                presentLines,
+                absentLines,
+                lineCount,
+            }) => {
+                const lines = await loadFilterLines(platform, '5.txt');
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 
@@ -549,63 +607,127 @@ describe('Test builder', async () => {
             expect(localScriptRulesJson.rules).toBeTruthy();
         });
 
-        describe('platforms/test filters 2.txt', async () => {
+        describe('filter 2.txt', () => {
             // directory 'test' is used for 'ext_ublock' platform;
             // see src/test/resources/platforms.json
-
-            let filterContent;
-            let filterLines;
-
-            beforeAll(async () => {
-                filterContent = await readFile(path.join(platformsDir, 'test', 'filters', '2.txt'));
-                filterLines = filterContent.split(/\r?\n/);
-            });
-
-            it('check content lines', () => {
-                expect(filterContent).toBeTruthy();
-                expect(filterLines.length).toEqual(51);
-                expect(filterLines[2]).toEqual('! Title: AdGuard Base filter + EasyList');
-            });
-
-            const presentLines = [
-                '![Adblock Plus 2.0]',
-                'test-common-rule.com',
-                'test-common-1-rule.com',
-                '! some common rules could be places here',
-                '~example.com,google.com##^div[id="ad_text"]:has-text(/^.*teasernet.*tararar.*$/s)',
-                'excluded_platform',
-                '!+ NOT_OPTIMIZED',
-                'test-common-2-rule.com',
-                'test.com##+js(abort-on-property-read, Object.prototype.getBanner)',
-            ];
-            it.each(presentLines)('present line: %s', (rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentLines = [
-                'test_domain#%#testScript();',
-                'test.com#%#var isadblock=1;',
-                'example.org#@%#navigator.getBattery = undefined;',
-                'example.com#%#AG_onLoad(function() { AG_removeElementBySelector(\'span[class="intexta"]\'); });',
-                // $webrtc is deprecated
-                '||example.com^$webrtc,domain=example.org',
-                // platform/test for ubo so no trusted scriptlets (which are adg-only)
-                "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
-                'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
-                "example.com#%#//scriptlet('trusted-replace-argument', 'Math.round', '0', '121', '/^(\d\d?|1[0-2]\d)\.\d+$/')",
-            ];
-            it.each(absentLines)('absent line: %s', (rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
+            it.each([
+                {
+                    platform: 'test',
+                    lineCount: 51,
+                    title: '! Title: AdGuard Base filter + EasyList',
+                    presentLines: [
+                        '![Adblock Plus 2.0]',
+                        'test-common-rule.com',
+                        'test-common-1-rule.com',
+                        '! some common rules could be places here',
+                        '~example.com,google.com##^div[id="ad_text"]:has-text(/^.*teasernet.*tararar.*$/s)',
+                        'excluded_platform',
+                        '!+ NOT_OPTIMIZED',
+                        'test-common-2-rule.com',
+                        'test.com##+js(abort-on-property-read, Object.prototype.getBanner)',
+                    ],
+                    absentLines: [
+                        'test_domain#%#testScript();',
+                        'test.com#%#var isadblock=1;',
+                        'example.org#@%#navigator.getBattery = undefined;',
+                        'example.com#%#AG_onLoad(function() { AG_removeElementBySelector(\'span[class="intexta"]\'); });',
+                        // $webrtc is deprecated
+                        '||example.com^$webrtc,domain=example.org',
+                        // platform/test for ubo so no trusted scriptlets (which are adg-only)
+                        "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
+                        'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
+                        "example.com#%#//scriptlet('trusted-replace-argument', 'Math.round', '0', '121', '/^(\d\d?|1[0-2]\d)\.\d+$/')",
+                    ],
+                },
+                {
+                    platform: 'hints',
+                    lineCount: 54,
+                    presentLines: [
+                        'test-common-rule.com',
+                        'test-common-1-rule.com',
+                        '! some common rules could be places here',
+                        '~example.com,google.com$$div[id=\"ad_text\"]:contains(/^.*teasernet.*tararar.*$/s)',
+                        'excluded_platform',
+                        'test_domain#%#testScript();',
+                    ],
+                    absentLines: [
+                        // $webrtc is deprecated
+                        '||example.com^$webrtc,domain=example.org',
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    lineCount: 54,
+                    presentLines: [
+                        // expires value in set from the filters metadata
+                        // if there is no 'expires' property in platform.json for the platform
+                        '! Expires: 2 days (update frequency)',
+                        'test_domain#%#testScript();',
+                        'test.com#%#var isadblock=1;',
+                        'example.org#@%#navigator.getBattery = undefined;',
+                        "test.com#%#//scriptlet('ubo-abort-on-property-read.js', 'Object.prototype.getBanner')",
+                        'example.net#$?#.main-content { margin-top: 0!important; }',
+                        'test.com#@$?#.banner { padding: 0!important; }',
+                        'example.net#?#.banner:matches-css(width: 360px)',
+                        'test.com#@?#.banner:matches-css(height: 200px)',
+                    ],
+                    absentLines: [
+                        '||example.org^$cookie=test',
+                        '@@||example.com^$stealth',
+                        '||example.com^$webrtc,domain=example.org',
+                        "||example.org^$csp=frame-src 'none'",
+                        // $urltransform is not supported for safari-based platforms
+                        '||example.com^$urltransform=/firstpath/secondpath/',
+                    ],
+                },
+                {
+                    platform: 'chromium-mv3',
+                    lineCount: 58,
+                    presentLines: [
+                        // expires value in set from the filters metadata
+                        // if there is no 'expires' property in platform.json for the platform
+                        '! Expires: 2 days (update frequency)',
+                        'test_domain#%#testScript();',
+                        'test.com#%#var isadblock=1;',
+                        'example.org#@%#navigator.getBattery = undefined;',
+                        "test.com#%#//scriptlet('ubo-abort-on-property-read.js', 'Object.prototype.getBanner')",
+                        'example.net#$?#.main-content { margin-top: 0!important; }',
+                        'test.com#@$?#.banner { padding: 0!important; }',
+                        'example.net#?#.banner:matches-css(width: 360px)',
+                        'test.com#@?#.banner:matches-css(height: 200px)',
+                        // 'trusted-' scriptlets should be included in full trust level filters
+                        // + for supported platforms, i.e. adguard only
+                        "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
+                        'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
+                        String.raw`example.com#%#//scriptlet('trusted-replace-argument', 'Math.round', '0', '121', '/^(\d\d?|1[0-2]\d)\.\d+$/')`,
+                        // $urltransform should be included in full trust level filters
+                        // + for supported platforms, i.e. adguard only
+                        '||example.com^$urltransform=/firstpath/secondpath/',
+                    ],
+                    absentLines: [
+                        '||example.com^$script,redirect-rule=noopjs',
+                        '*$redirect-rule=noopjs,xmlhttprequest,domain=example.com',
+                    ],
+                },
+            ])('platforms/$platform', async ({
+                platform,
+                lineCount,
+                title,
+                presentLines,
+                absentLines,
+            }) => {
+                const lines = await loadFilterLines(platform, '2.txt');
+                if (title) {
+                    expect(lines[2]).toEqual(title);
+                }
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 
         it('platform/test filters 2_optimized.txt', async () => {
             // directory 'test' is used for 'ext_ublock' platform;
             // see src/test/resources/platforms.json
-            const filterContent = await readFile(path.join(platformsDir, 'test', 'filters', '2_optimized.txt'));
-            expect(filterContent).toBeTruthy();
-
-            const filterLines = filterContent.split(/\r?\n/);
+            const filterLines = await loadFilterLines('test', '2_optimized.txt');
             expect(filterLines.length).toEqual(35);
             expect(filterLines[2]).toEqual('! Title: AdGuard Base filter + EasyList (Optimized)');
 
@@ -620,126 +742,9 @@ describe('Test builder', async () => {
         });
 
         it('platform/test filters 2_without_easylist.txt', async () => {
-            const filterContent = await readFile(path.join(platformsDir, 'test', 'filters', '2_without_easylist.txt'));
-            expect(filterContent).toBeTruthy();
-
-            const filterLines = filterContent.split(/\r?\n/);
+            const filterLines = await loadFilterLines('test', '2_without_easylist.txt');
             expect(filterLines.length).toEqual(28);
             expect(filterLines[2]).toEqual('! Title: AdGuard Base filter');
-        });
-
-        it('platforms/hints filters 2.txt', async () => {
-            const filterContent = await readFile(path.join(platformsDir, 'hints', 'filters', '2.txt'));
-            expect(filterContent).toBeTruthy();
-
-            const filterLines = filterContent.split(/\r?\n/);
-            expect(filterLines.length).toEqual(54);
-
-            const presentLines = [
-                'test-common-rule.com',
-                'test-common-1-rule.com',
-                '! some common rules could be places here',
-                '~example.com,google.com$$div[id=\"ad_text\"]:contains(/^.*teasernet.*tararar.*$/s)',
-                'excluded_platform',
-                'test_domain#%#testScript();',
-            ];
-            presentLines.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentLines = [
-                // $webrtc is deprecated
-                '||example.com^$webrtc,domain=example.org',
-            ];
-            absentLines.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
-            });
-        });
-
-        it('platforms/ios filters 2.txt', async () => {
-            const filterContent = await readFile(path.join(platformsDir, 'ios', 'filters', '2.txt'));
-            expect(filterContent).toBeTruthy();
-
-            const filterLines = filterContent.split(/\r?\n/);
-            expect(filterLines.length).toEqual(54);
-
-            // expires value in set from the filters metadata
-            // if there is no 'expires' property in platform.json for the platform
-            expect(filterLines.includes('! Expires: 2 days (update frequency)')).toBeTruthy();
-
-            const presentLines = [
-                'test_domain#%#testScript();',
-                'test.com#%#var isadblock=1;',
-                'example.org#@%#navigator.getBattery = undefined;',
-                'test.com#%#//scriptlet(\'ubo-abort-on-property-read.js\', \'Object.prototype.getBanner\')',
-                'example.net#$?#.main-content { margin-top: 0!important; }',
-                'test.com#@$?#.banner { padding: 0!important; }',
-                'example.net#?#.banner:matches-css(width: 360px)',
-                'test.com#@?#.banner:matches-css(height: 200px)',
-            ];
-            presentLines.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentLines = [
-                '||example.org^$cookie=test',
-                '@@||example.com^$stealth',
-                '||example.com^$webrtc,domain=example.org',
-                '||example.org^$csp=frame-src \'none\'',
-                // $urltransform is not supported for safari-based platforms
-                '||example.com^$urltransform=/firstpath/secondpath/',
-            ];
-            absentLines.forEach((rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
-            });
-        });
-
-        describe('platforms/chromium-mv3 filters 2.txt', async () => {
-            let filterContent;
-            let filterLines;
-
-            beforeAll(async () => {
-                filterContent = await readFile(path.join(platformsDir, 'chromium-mv3', 'filters', '2.txt'));
-                filterLines = filterContent.split(/\r?\n/);
-            });
-
-            it('check content', () => {
-                expect(filterContent).toBeTruthy();
-                expect(filterLines.length).toEqual(58);
-                // expires value in set from the filters metadata
-                // if there is no 'expires' property in platform.json for the platform
-                expect(filterLines.includes('! Expires: 2 days (update frequency)')).toBeTruthy();
-            });
-
-            const presentLines = [
-                'test_domain#%#testScript();',
-                'test.com#%#var isadblock=1;',
-                'example.org#@%#navigator.getBattery = undefined;',
-                'test.com#%#//scriptlet(\'ubo-abort-on-property-read.js\', \'Object.prototype.getBanner\')',
-                'example.net#$?#.main-content { margin-top: 0!important; }',
-                'test.com#@$?#.banner { padding: 0!important; }',
-                'example.net#?#.banner:matches-css(width: 360px)',
-                'test.com#@?#.banner:matches-css(height: 200px)',
-                // 'trusted-' scriptlets should be included in full trust level filters
-                // + for supported platforms, i.e. adguard only
-                "example.com#%#//scriptlet('trusted-set-local-storage-item', 'iName', 'iValue')",
-                'example.com#%#//scriptlet("trusted-set-cookie", "cName", "cValue")',
-                String.raw`example.com#%#//scriptlet('trusted-replace-argument', 'Math.round', '0', '121', '/^(\d\d?|1[0-2]\d)\.\d+$/')`,
-                // $urltransform should be included in full trust level filters
-                // + for supported platforms, i.e. adguard only
-                '||example.com^$urltransform=/firstpath/secondpath/',
-            ];
-            it.each(presentLines)('chromium-mv3 present line: %s', (rule) => {
-                expect(filterLines.includes(rule)).toBeTruthy();
-            });
-
-            const absentLines = [
-                '||example.com^$script,redirect-rule=noopjs',
-                '*$redirect-rule=noopjs,xmlhttprequest,domain=example.com',
-            ];
-            it.each(absentLines)('chromium-mv3 absent line: %s', (rule) => {
-                expect(filterLines.includes(rule)).toBeFalsy();
-            });
         });
 
         describe('check MAC platform', () => {
@@ -1079,7 +1084,7 @@ describe('Test builder', async () => {
                 expect(filterContent).toBeTruthy();
 
                 const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(61);
+                expect(filterLines.length).toEqual(58);
                 expect(filterLines.includes('||example.com^$script,redirect=noopjs')).toBeTruthy();
                 expect(filterLines.includes('||example.com/banner$image,redirect=1x1-transparent.gif')).toBeTruthy();
                 expect(filterLines.includes("example.com#%#//scriptlet( 'trusted-set-cookie', 'a', 'b')"))
@@ -1380,74 +1385,61 @@ describe('Test builder', async () => {
         });
 
         describe('ignoreTrustLevel options of include directive', () => {
-            it('platforms/mac with filterId 11', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'mac', 'filters', '11.txt'));
-                expect(filterContent).toBeTruthy();
-
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(19);
-
-                const presentRules = [
-                    // rules from included file:
-                    'example.com#$#.additional { color: red; }',
-                    '||example.com$replace=/"additional"/"__additional"/',
-                    "example.com#%#AG_setConstant('additional1', '1');",
-                    "example.com#%#//scriptlet('set-constant', 'additional2', '2')",
-                    // rules from template.txt
-                    // allowed for low trust level:
-                    'example.com##.lowLevelBanner',
-                    '||example.com/low/level/*.js^$script,third-party',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterLines.includes(rule)).toBeTruthy();
-                });
-
-                const absentRules = [
-                    // rules from template.txt
-                    // not allowed for low trust level:
-                    'example.com#$#.template { color: red; }',
-                    '||example.com$replace=/"template"/"__template"/',
-                    "example.com#%#AG_setConstant('template1', '1');",
-                    "example.com#%#//scriptlet('set-constant', 'template2', '2')",
-                ];
-                absentRules.forEach((rule) => {
-                    expect(filterLines.includes(rule)).toBeFalsy();
-                });
-            });
-
-            it('platforms/ios with filterId 11', async () => {
-                const filterContent = await readFile(path.join(platformsDir, 'ios', 'filters', '11.txt'));
-                expect(filterContent).toBeTruthy();
-
-                const filterLines = filterContent.split(/\r?\n/);
-                expect(filterLines.length).toEqual(16);
-
-                const presentRules = [
-                    // rules from template.txt
-                    // allowed for low trust level:
-                    'example.com##.lowLevelBanner',
-                    '||example.com/low/level/*.js^$script,third-party',
-                ];
-                presentRules.forEach((rule) => {
-                    expect(filterLines.includes(rule)).toBeTruthy();
-                });
-
-                const absentRules = [
-                    // rules from included file:
-                    'example.com#$#.additional { color: red; }',
-                    '||example.com$replace=/"additional"/"__additional"/',
-                    "example.com#%#AG_setConstant('additional1', '1');",
-                    "example.com#%#//scriptlet('set-constant', 'additional2', '2')",
-                    // rules from template.txt
-                    // not allowed for low trust level:
-                    'example.com#$#.template { color: red; }',
-                    '||example.com$replace=/"template"/"__template"/',
-                    "example.com#%#AG_setConstant('template1', '1');",
-                    "example.com#%#//scriptlet('set-constant', 'template2', '2')",
-                ];
-                absentRules.forEach((rule) => {
-                    expect(filterLines.includes(rule)).toBeFalsy();
-                });
+            it.each([
+                {
+                    platform: 'mac',
+                    lineCount: 19,
+                    presentLines: [
+                        // rules from included file:
+                        'example.com#$#.additional { color: red; }',
+                        '||example.com$replace=/"additional"/"__additional"/',
+                        "example.com#%#AG_setConstant('additional1', '1');",
+                        "example.com#%#//scriptlet('set-constant', 'additional2', '2')",
+                        // rules from template.txt
+                        // allowed for low trust level:
+                        'example.com##.lowLevelBanner',
+                        '||example.com/low/level/*.js^$script,third-party',
+                    ],
+                    absentLines: [
+                        // rules from template.txt
+                        // not allowed for low trust level:
+                        'example.com#$#.template { color: red; }',
+                        '||example.com$replace=/"template"/"__template"/',
+                        "example.com#%#AG_setConstant('template1', '1');",
+                        "example.com#%#//scriptlet('set-constant', 'template2', '2')",
+                    ],
+                },
+                {
+                    platform: 'ios',
+                    lineCount: 16,
+                    presentLines: [
+                        // rules from template.txt
+                        // allowed for low trust level:
+                        'example.com##.lowLevelBanner',
+                        '||example.com/low/level/*.js^$script,third-party',
+                    ],
+                    absentLines: [
+                        // rules from included file:
+                        'example.com#$#.additional { color: red; }',
+                        '||example.com$replace=/"additional"/"__additional"/',
+                        "example.com#%#AG_setConstant('additional1', '1');",
+                        "example.com#%#//scriptlet('set-constant', 'additional2', '2')",
+                        // rules from template.txt
+                        // not allowed for low trust level:
+                        'example.com#$#.template { color: red; }',
+                        '||example.com$replace=/"template"/"__template"/',
+                        "example.com#%#AG_setConstant('template1', '1');",
+                        "example.com#%#//scriptlet('set-constant', 'template2', '2')",
+                    ],
+                },
+            ])('platforms/$platform with filterId 11', async ({
+                platform,
+                presentLines,
+                absentLines,
+                lineCount,
+            }) => {
+                const lines = await loadFilterLines(platform, '11.txt');
+                expectFilterOutput(lines, { presentLines, absentLines, lineCount });
             });
         });
 

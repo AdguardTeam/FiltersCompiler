@@ -6,6 +6,7 @@ import {
 
 import {
     NOT_OPTIMIZED_HINT,
+    dropTrailingHints,
     filterWithHints,
     hasHint,
     isHint,
@@ -74,5 +75,25 @@ describe('filterWithHints', () => {
     it('Keeps trailing hints that modify nothing', () => {
         const lines = ['||a.com^', '!+ PLATFORM(ios)'];
         expect(filterWithHints(lines, () => true)).toEqual(lines);
+    });
+});
+
+describe('dropTrailingHints', () => {
+    it('Drops trailing hint lines', () => {
+        const lines = ['||a.com^', '!+ PLATFORM(ios)', '!+ NOT_OPTIMIZED'];
+        expect(dropTrailingHints(lines)).toEqual(['||a.com^']);
+    });
+
+    it('Keeps hint lines that modify a rule', () => {
+        const lines = ['!+ PLATFORM(ios)', '||a.com^'];
+        expect(dropTrailingHints(lines)).toEqual(['!+ PLATFORM(ios)', '||a.com^']);
+    });
+
+    it('Drops trailing hints in place', () => {
+        const lines = ['||a.com^', '!+ PLATFORM(ios)'];
+        const result = dropTrailingHints(lines);
+
+        expect(result).toBe(lines);
+        expect(lines).toEqual(['||a.com^']);
     });
 });
